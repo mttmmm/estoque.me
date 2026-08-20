@@ -55,6 +55,76 @@
   --transition: 0.2s ease;
 }
 
+/* DARK MODE SYSTEM */
+:root.dark-theme, body.dark-theme {
+  --brown-dark:   #F5ECE3;
+  --brown-mid:    #E5A47B;
+  --brown-light:  #C8855F;
+  --brown-pale:   #3E2D22;
+  --cream:        #241912;
+  --cream-dark:   #2E2018;
+  --white:        #1A120B;
+  --off-white:    #120B07;
+
+  --alert-red:    #FF6B6B;
+  --alert-red-bg: #3B1B1B;
+  --green:        #4EBD76;
+  --green-bg:     #163322;
+  --amber:        #FFA94D;
+  --amber-bg:     #3B2A16;
+  --blue:         #54A0FF;
+  --blue-bg:      #16293D;
+
+  --text-primary:   #F5ECE3;
+  --text-secondary: #D4C6B8;
+  --text-muted:     #9E8F82;
+
+  --border:       #3A2B20;
+  --border-light: #2D2018;
+
+  --shadow-sm:  0 1px 3px rgba(0,0,0,0.5);
+  --shadow-md:  0 4px 6px rgba(0,0,0,0.6);
+  --shadow-lg:  0 10px 15px rgba(0,0,0,0.7);
+  --shadow-xl:  0 20px 25px rgba(0,0,0,0.8);
+}
+
+body.dark-theme .stat-card,
+body.dark-theme .section-card,
+body.dark-theme .event-card,
+body.dark-theme .modal {
+  background: var(--white);
+  border-color: var(--border);
+}
+
+body.dark-theme .form-group input,
+body.dark-theme .form-group select,
+body.dark-theme .form-group textarea,
+body.dark-theme .search-wrap input,
+body.dark-theme .filter-select {
+  background: var(--cream);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+body.dark-theme .data-table thead th {
+  background: var(--cream);
+  color: var(--text-secondary);
+}
+
+body.dark-theme .data-table tbody tr:hover {
+  background: var(--cream-dark);
+}
+
+body.dark-theme .badge-closed {
+  background: #33251D;
+  color: #A8988C;
+}
+
+body.dark-theme #batch-actions-bar {
+  background: var(--cream);
+  border-color: var(--border);
+}
+
 /* RESET */
 *, *::before, *::after {
   box-sizing: border-box;
