@@ -408,7 +408,7 @@ function renderInventory() {
     const bestPrice = prices.length ? Math.min(...prices) : null;
 
     return `<tr>
-      <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}}</td>
+      <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
       <td>${esc(i.category||'—')}</td>
       <td>${esc(i.unit)}</td>
       <td style="font-weight:600;">${formatNum(i.quantity)}</td>
