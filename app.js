@@ -692,8 +692,8 @@ async function generateEventLink(id) {
   const ev = events.find(e => e.id === id);
   if (!ev) return;
   
-  // Use clean URL /event-public?id= to prevent static server redirects from stripping query params
-  const url = `${window.location.origin}/event-public?id=${ev.id}`;
+  // Inclui .html para compatibilidade perfeita no Vercel e hospedagens estáticas
+  const url = `${window.location.origin}/event-public.html?id=${ev.id}`;
   
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url).then(() => {
