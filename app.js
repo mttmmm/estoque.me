@@ -44,6 +44,7 @@ let topValueChart = null;
 let items     = [];
 let movements = [];
 let events    = [];
+let selectedEventIds = new Set();
 
 // Expose needed functions globally for inline HTML handlers
 window.navigate         = navigate;
@@ -62,6 +63,11 @@ window.closeEventItems  = closeEventItems;
 window.generateEventLink= generateEventLink;
 window.addEventItemRow  = addEventItemRow;
 window.removeEventItemRow = removeEventItemRow;
+window.toggleEventSelection = toggleEventSelection;
+window.toggleSelectAllEvents = toggleSelectAllEvents;
+window.openBatchCloseModal  = openBatchCloseModal;
+window.confirmBatchClose    = confirmBatchClose;
+window.updateBatchRetQty    = updateBatchRetQty;
 window.openMovementModal = openMovementModal;
 window.saveMovement     = saveMovement;
 window.deleteMovement   = deleteMovement;
@@ -657,15 +663,25 @@ function renderEvents() {
         <p>Nenhum evento encontrado</p>
         <button class="btn btn-primary btn-sm" onclick="openEventModal()">Criar evento</button>
       </div>`;
+    updateBatchActionBar();
     return;
   }
 
   container.innerHTML = filtered.map(ev => `
     <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
       <div class="event-card-header">
-        <div>
-          <div class="event-card-title">${esc(ev.name)}</div>
-          <div class="event-card-date">${formatDate(ev.date)}</div>
+        <div style="display:flex; align-items:flex-start; gap:10px;">
+          ${ev.status !== 'closed' ? `
+            <input type="checkbox" class="event-select-cb" value="${ev.id}"
+              ${selectedEventIds.has(ev.id) ? 'checked' : ''}
+              onchange="toggleEventSelection('${ev.id}', this.checked)"
+              title="Selecionar para baixa em lote"
+              style="width:18px; height:18px; cursor:pointer; accent-color:var(--brown-mid); margin-top:2px;" />
+          ` : ''}
+          <div>
+            <div class="event-card-title">${esc(ev.name)}</div>
+            <div class="event-card-date">${formatDate(ev.date)}</div>
+          </div>
         </div>
         <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
       </div>
@@ -686,6 +702,218 @@ function renderEvents() {
       </div>
     </div>
   `).join('');
+
+  updateBatchActionBar();
+}
+
+// ── Batch Event Close ──────────────────────────────────────
+function toggleEventSelection(id, isChecked) {
+  if (isChecked) {
+    selectedEventIds.add(id);
+  } else {
+    selectedEventIds.delete(id);
+  }
+  updateBatchActionBar();
+}
+
+function toggleSelectAllEvents(isChecked) {
+  const filter = document.getElementById('event-status-filter').value;
+  const eligibleEvents = events.filter(e => e.status !== 'closed' && (!filter || e.status === filter));
+  
+  if (isChecked) {
+    eligibleEvents.forEach(e => selectedEventIds.add(e.id));
+  } else {
+    eligibleEvents.forEach(e => selectedEventIds.delete(e.id));
+  }
+  renderEvents();
+}
+
+function updateBatchActionBar() {
+  const bar = document.getElementById('batch-actions-bar');
+  const countEl = document.getElementById('batch-selected-count');
+  const selectAllCb = document.getElementById('select-all-events-cb');
+  if (!bar) return;
+
+  const count = selectedEventIds.size;
+  if (count > 0) {
+    bar.style.display = 'flex';
+    countEl.textContent = `${count} evento(s) selecionado(s)`;
+  } else {
+    bar.style.display = 'none';
+    if (selectAllCb) selectAllCb.checked = false;
+  }
+}
+
+function openBatchCloseModal() {
+  const selectedEvents = events.filter(e => selectedEventIds.has(e.id));
+  if (!selectedEvents.length) {
+    toast('Selecione pelo menos um evento para dar baixa em lote.', 'warning');
+    return;
+  }
+
+  // Aggregate items across selected events
+  const itemMap = new Map();
+
+  selectedEvents.forEach(ev => {
+    (ev.items || []).forEach(ei => {
+      const catalogItem = items.find(i => i.id === ei.itemId);
+      const unit = catalogItem?.unit || 'un';
+      const name = catalogItem?.name || ei.itemName || 'Produto';
+
+      if (!itemMap.has(ei.itemId)) {
+        itemMap.set(ei.itemId, {
+          itemId: ei.itemId,
+          name,
+          unit,
+          totalQuantity: 0,
+          totalReturned: 0
+        });
+      }
+      const agg = itemMap.get(ei.itemId);
+      agg.totalQuantity += (ei.quantity || 0);
+      agg.totalReturned += (ei.returned || 0);
+    });
+  });
+
+  const aggItems = Array.from(itemMap.values());
+
+  const modalContent = document.getElementById('batch-close-content');
+  modalContent.innerHTML = `
+    <div style="padding:12px 16px; background:var(--cream); border:1px solid var(--border); border-radius:var(--radius-md); font-size:0.9rem;">
+      <h4 style="margin-bottom:6px; color:var(--brown-dark);">📌 Eventos Selecionados (${selectedEvents.length}):</h4>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        ${selectedEvents.map(e => `<span class="badge badge-open" style="font-size:0.8rem; padding:4px 10px;">${esc(e.name)} (${formatDate(e.date)})</span>`).join('')}
+      </div>
+    </div>
+
+    <div class="section-header" style="margin-top:12px; margin-bottom:8px;">
+      <h4>Soma Consolidada dos Materiais</h4>
+      <span class="section-hint">Ajuste a quantidade total acumulada que voltou de todos os eventos</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Produto</th>
+            <th>Qtd. Total Levada</th>
+            <th>Qtd. Total Voltou</th>
+            <th>Consumido (Baixa)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${aggItems.length ? aggItems.map((ai, idx) => {
+            const consumed = Math.max(0, ai.totalQuantity - ai.totalReturned);
+            return `
+              <tr>
+                <td><strong>${esc(ai.name)}</strong></td>
+                <td>${formatNum(ai.totalQuantity)} ${esc(ai.unit)}</td>
+                <td>
+                  <input type="number" id="batch-ret-input-${idx}" data-itemid="${ai.itemId}" data-took="${ai.totalQuantity}"
+                    value="${ai.totalReturned}" step="0.01" min="0" max="${ai.totalQuantity * 2}"
+                    style="width:90px; padding:6px 8px; border:1.5px solid var(--border); border-radius:4px; font-weight:600;"
+                    oninput="updateBatchRetQty(${idx})" /> ${esc(ai.unit)}
+                </td>
+                <td>
+                  <strong id="batch-consumed-${idx}" style="color:var(--alert-red); font-size:0.95rem;">${formatNum(consumed)} ${esc(ai.unit)}</strong>
+                </td>
+              </tr>
+            `;
+          }).join('') : '<tr><td colspan="4" class="empty-cell">Nenhum item cadastrado nos eventos selecionados.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="modal-actions" style="padding-top:16px;">
+      <button type="button" class="btn btn-ghost" onclick="closeModal('batch-close-modal')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="confirmBatchClose()">
+        ⚡ Confirmar Baixa de ${selectedEvents.length} Evento(s)
+      </button>
+    </div>
+  `;
+
+  openModal('batch-close-modal');
+}
+
+function updateBatchRetQty(idx) {
+  const input = document.getElementById(`batch-ret-input-${idx}`);
+  const consumedEl = document.getElementById(`batch-consumed-${idx}`);
+  if (!input || !consumedEl) return;
+
+  const took = parseFloat(input.dataset.took) || 0;
+  const ret  = parseFloat(input.value) || 0;
+  const consumed = Math.max(0, took - ret);
+  const unit = input.nextSibling ? input.nextSibling.textContent.trim() : '';
+
+  consumedEl.textContent = `${formatNum(consumed)} ${unit}`;
+}
+
+async function confirmBatchClose() {
+  const selectedEvents = events.filter(e => selectedEventIds.has(e.id));
+  if (!selectedEvents.length) return;
+
+  if (!confirm(`Tem certeza que deseja encerrar os ${selectedEvents.length} eventos selecionados e dar baixa no estoque?`)) return;
+
+  try {
+    const inputs = document.querySelectorAll('[id^="batch-ret-input-"]');
+    const consumedMap = new Map(); // itemId => consumedQty
+
+    inputs.forEach(inp => {
+      const itemId = inp.dataset.itemid;
+      const took   = parseFloat(inp.dataset.took) || 0;
+      const ret    = parseFloat(inp.value) || 0;
+      const consumed = Math.max(0, took - ret);
+      consumedMap.set(itemId, consumed);
+    });
+
+    const eventNames = selectedEvents.map(e => e.name).join(', ');
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    // 1. Deduct total consumed from inventory and record movements
+    for (const [itemId, consumedQty] of consumedMap.entries()) {
+      if (consumedQty > 0) {
+        const item = items.find(i => i.id === itemId);
+        const currentQty = item?.quantity || 0;
+        const newQty = Math.max(0, currentQty - consumedQty);
+
+        // Update stock
+        await updateDoc(doc(db, 'items', itemId), { quantity: newQty, updatedAt: serverTimestamp() });
+
+        // Record single aggregated movement for batch exit
+        await addDoc(collection(db, 'movements'), {
+          itemId,
+          type: 'out',
+          quantity: consumedQty,
+          date: todayStr,
+          notes: `Baixa em Lote (${selectedEvents.length} eventos): ${eventNames}`,
+          createdAt: serverTimestamp()
+        });
+      }
+    }
+
+    // 2. Mark all selected events as closed
+    for (const ev of selectedEvents) {
+      await updateDoc(doc(db, 'events', ev.id), {
+        status: 'closed',
+        closedAt: serverTimestamp()
+      });
+    }
+
+    // Reset selection and refresh interface
+    selectedEventIds.clear();
+    updateBatchActionBar();
+    await loadAllData();
+    closeModal('batch-close-modal');
+
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+
+    toast(`🎉 ${selectedEvents.length} evento(s) encerrado(s) em lote e estoque atualizado!`, 'success');
+
+  } catch(err) {
+    console.error("Batch close error:", err);
+    toast('Erro ao dar baixa em lote: ' + err.message, 'error');
+  }
 }
 
 async function generateEventLink(id) {

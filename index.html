@@ -312,6 +312,15 @@
           <option value="in_progress">Em andamento</option>
           <option value="closed">Encerrados</option>
         </select>
+
+        <div id="batch-actions-bar" style="display:none; align-items:center; gap:12px; margin-left:auto; background:var(--cream); padding:6px 14px; border-radius:var(--radius-sm); border:1px solid var(--border); flex-wrap:wrap;">
+          <label style="font-size:0.85rem; font-weight:700; color:var(--brown-dark); display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="select-all-events-cb" onchange="toggleSelectAllEvents(this.checked)" />
+            <span>Selecionar Todos</span>
+          </label>
+          <span id="batch-selected-count" style="font-size:0.85rem; font-weight:700; color:var(--brown-mid);">0 selecionados</span>
+          <button class="btn btn-primary btn-sm" onclick="openBatchCloseModal()">⚡ Dar Baixa nos Selecionados</button>
+        </div>
       </div>
 
       <div id="events-list" class="events-grid">
@@ -707,6 +716,17 @@
       <button class="modal-close" onclick="closeModal('event-detail-modal')">✕</button>
     </div>
     <div id="event-detail-content" class="modal-form"></div>
+  </div>
+</div>
+
+<!-- Batch Event Close Modal -->
+<div class="modal-overlay" id="batch-close-modal" style="display:none;">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3>⚡ Baixa em Lote de Eventos</h3>
+      <button class="modal-close" onclick="closeModal('batch-close-modal')">✕</button>
+    </div>
+    <div id="batch-close-content" class="modal-form"></div>
   </div>
 </div>
 
