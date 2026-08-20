@@ -23,8 +23,8 @@ build/
 .svelte-kit/
 
 # ---------- Ambiente / credenciais ----------
-# Mantém um template versionado, ignora o arquivo real com credenciais
-firebase-config.js
+# firebase-config.js incluído para permitir deploy direto no Vercel
+# firebase-config.js
 !firebase-config.example.js
 
 # Outros arquivos de ambiente comuns
