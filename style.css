@@ -14,6 +14,7 @@
 
 /* DESIGN TOKENS */
 :root {
+  --sidebar-bg:   #3B1F0F;
   --brown-dark:   #3B1F0F;
   --brown-mid:    #6B3A2A;
   --brown-light:  #C49A6C;
@@ -57,14 +58,14 @@
 
 /* DARK MODE SYSTEM */
 :root.dark-theme, body.dark-theme {
-  --brown-dark:   #F5ECE3;
+  --sidebar-bg:   #180E09;
   --brown-mid:    #E5A47B;
   --brown-light:  #C8855F;
   --brown-pale:   #3E2D22;
   --cream:        #241912;
   --cream-dark:   #2E2018;
-  --white:        #1A120B;
-  --off-white:    #120B07;
+  --white:        #1C130C;
+  --off-white:    #120A06;
 
   --alert-red:    #FF6B6B;
   --alert-red-bg: #3B1B1B;
@@ -75,7 +76,7 @@
   --blue:         #54A0FF;
   --blue-bg:      #16293D;
 
-  --text-primary:   #F5ECE3;
+  --text-primary:   #F8F3ED;
   --text-secondary: #D4C6B8;
   --text-muted:     #9E8F82;
 
@@ -86,6 +87,19 @@
   --shadow-md:  0 4px 6px rgba(0,0,0,0.6);
   --shadow-lg:  0 10px 15px rgba(0,0,0,0.7);
   --shadow-xl:  0 20px 25px rgba(0,0,0,0.8);
+}
+
+body.dark-theme h1,
+body.dark-theme h2,
+body.dark-theme h3,
+body.dark-theme h4,
+body.dark-theme .page-header h2,
+body.dark-theme .stat-value,
+body.dark-theme .logo-text,
+body.dark-theme .event-card-title,
+body.dark-theme .pub-item-name,
+body.dark-theme .event-pub-title {
+  color: #F8F3ED !important;
 }
 
 body.dark-theme .stat-card,
@@ -123,6 +137,33 @@ body.dark-theme .badge-closed {
 body.dark-theme #batch-actions-bar {
   background: var(--cream);
   border-color: var(--border);
+}
+
+/* TOP FLOATING THEME TOGGLE BUTTON */
+.theme-toggle-floating {
+  position: fixed;
+  top: 16px;
+  right: 24px;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--white);
+  border: 1.5px solid var(--border);
+  color: var(--text-primary);
+  padding: 8px 14px;
+  border-radius: 30px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition);
+}
+
+.theme-toggle-floating:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--brown-mid);
 }
 
 /* RESET */
@@ -447,11 +488,11 @@ body {
   position: fixed;
   left: 0; top: 0; bottom: 0;
   width: var(--sidebar-w);
-  background: var(--brown-dark);
+  background: var(--sidebar-bg);
   display: flex;
   flex-direction: column;
   z-index: 200;
-  transition: transform var(--transition);
+  transition: transform var(--transition), background var(--transition);
 }
 
 .sidebar-logo {

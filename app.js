@@ -111,6 +111,11 @@ function updateThemeIcons() {
   const btn2 = document.getElementById('theme-toggle-mobile-btn');
   if (btn1) btn1.innerHTML = isDark ? sunSvg : moonSvg;
   if (btn2) btn2.innerHTML = isDark ? sunSvg : moonSvg;
+
+  const floatIcon  = document.getElementById('theme-floating-icon');
+  const floatLabel = document.getElementById('theme-toggle-label');
+  if (floatIcon) floatIcon.textContent = isDark ? '☀️' : '🌙';
+  if (floatLabel) floatLabel.textContent = isDark ? 'Modo Claro' : 'Modo Escuro';
 }
 
 // Inicializa o tema ao carregar a página
