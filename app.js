@@ -1,0 +1,1249 @@
+// ============================================================
+// ESTOQUE-ME — Main Application Logic
+// Uses Firebase for auth + Firestore for data
+// ============================================================
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  addDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  getDocs,
+  getDoc,
+  query,
+  orderBy,
+  where,
+  onSnapshot,
+  serverTimestamp,
+  Timestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ── Firebase Init ──────────────────────────────────────────
+import firebaseConfig from './firebase-config.js';
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db   = getFirestore(app);
+
+// ── Global State ───────────────────────────────────────────
+let currentPage  = 'dashboard';
+let chartType    = 'bar';
+let mainChart    = null;
+let topStockChart = null;
+let topValueChart = null;
+
+let items     = [];
+let movements = [];
+let events    = [];
+
+// Expose needed functions globally for inline HTML handlers
+window.navigate         = navigate;
+window.openItemModal    = openItemModal;
+window.closeModal       = closeModal;
+window.saveItem         = saveItem;
+window.editItem         = editItem;
+window.deleteItem       = deleteItem;
+window.viewPriceHistory = viewPriceHistory;
+window.openEventModal   = openEventModal;
+window.saveEvent        = saveEvent;
+window.editEvent        = editEvent;
+window.deleteEvent      = deleteEvent;
+window.viewEventDetail  = viewEventDetail;
+window.closeEventItems  = closeEventItems;
+window.generateEventLink= generateEventLink;
+window.addEventItemRow  = addEventItemRow;
+window.removeEventItemRow = removeEventItemRow;
+window.openMovementModal = openMovementModal;
+window.saveMovement     = saveMovement;
+window.deleteMovement   = deleteMovement;
+window.renderInventory  = renderInventory;
+window.renderEvents     = renderEvents;
+window.renderMovements  = renderMovements;
+window.renderFinancial  = renderFinancial;
+window.renderCharts     = renderCharts;
+window.setChartType     = setChartType;
+window.exportCSV        = exportCSV;
+
+// ── Auth ───────────────────────────────────────────────────
+onAuthStateChanged(auth, user => {
+  if (user) {
+    showApp(user);
+  } else {
+    showLogin();
+  }
+});
+
+function showLogin() {
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+}
+
+async function showApp(user) {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+
+  // Set user display
+  const name = user.displayName || user.email.split('@')[0];
+  document.getElementById('user-name-display').textContent = name;
+  document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
+
+  // Load data & render
+  await loadAllData();
+  navigate('dashboard');
+}
+
+// LOGIN FORM
+document.getElementById('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('login-btn');
+  const spinner = btn.querySelector('.btn-spinner');
+  const label   = btn.querySelector('span');
+  const errEl   = document.getElementById('login-error');
+
+  btn.disabled = true;
+  label.style.display = 'none';
+  spinner.style.display = 'block';
+  errEl.style.display = 'none';
+
+  const email = document.getElementById('login-email').value.trim();
+  const pass  = document.getElementById('login-password').value;
+
+  try {
+    await signInWithEmailAndPassword(auth, email, pass);
+  } catch (err) {
+    const messages = {
+      'auth/user-not-found':  'E-mail não encontrado.',
+      'auth/wrong-password':  'Senha incorreta.',
+      'auth/invalid-email':   'E-mail inválido.',
+      'auth/too-many-requests': 'Muitas tentativas. Tente mais tarde.',
+      'auth/invalid-credential': 'Credenciais inválidas. Verifique e-mail e senha.'
+    };
+    errEl.textContent = messages[err.code] || 'Erro ao entrar. Verifique suas credenciais.';
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    label.style.display = 'inline';
+    spinner.style.display = 'none';
+  }
+});
+
+// LOGOUT
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  await signOut(auth);
+});
+
+// Toggle password visibility
+document.getElementById('toggle-pw').addEventListener('click', () => {
+  const inp = document.getElementById('login-password');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+});
+
+// ── Mobile sidebar ─────────────────────────────────────────
+document.getElementById('hamburger-btn').addEventListener('click', () => {
+  const sidebar  = document.getElementById('sidebar');
+  const overlay  = document.getElementById('sidebar-overlay');
+  const hamburger= document.getElementById('hamburger-btn');
+  sidebar.classList.toggle('open');
+  overlay.classList.toggle('open');
+  hamburger.classList.toggle('open');
+});
+
+document.getElementById('sidebar-overlay').addEventListener('click', () => {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('open');
+  document.getElementById('hamburger-btn').classList.remove('open');
+});
+
+// ── Navigation ─────────────────────────────────────────────
+function navigate(page) {
+  // Close mobile sidebar
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('open');
+  document.getElementById('hamburger-btn').classList.remove('open');
+
+  // Update nav active state
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  const navEl = document.getElementById(`nav-${page}`);
+  if (navEl) navEl.classList.add('active');
+
+  // Hide all pages, show target
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const pageEl = document.getElementById(`page-${page}`);
+  if (pageEl) pageEl.classList.add('active');
+
+  currentPage = page;
+
+  // Render the page
+  switch(page) {
+    case 'dashboard':  renderDashboard(); break;
+    case 'inventory':  renderInventory(); break;
+    case 'events':     renderEvents(); break;
+    case 'financial':  renderFinancial(); break;
+    case 'charts':     renderCharts(); break;
+    case 'movements':  renderMovements(); break;
+  }
+}
+
+// Nav item clicks
+document.querySelectorAll('.nav-item').forEach(el => {
+  el.addEventListener('click', e => {
+    e.preventDefault();
+    navigate(el.dataset.page);
+  });
+});
+
+// ── Data Loading ───────────────────────────────────────────
+async function loadAllData() {
+  await Promise.all([loadItems(), loadMovements(), loadEvents()]);
+  updateAlerts();
+}
+
+async function loadItems() {
+  const snap = await getDocs(query(collection(db, 'items'), orderBy('name')));
+  items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  updateCategoryFilters();
+}
+
+async function loadMovements() {
+  const snap = await getDocs(query(collection(db, 'movements'), orderBy('date', 'desc')));
+  movements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+async function loadEvents() {
+  const snap = await getDocs(query(collection(db, 'events'), orderBy('date', 'desc')));
+  events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+// ── Alert System ───────────────────────────────────────────
+function updateAlerts() {
+  const criticals = items.filter(i => i.quantity <= i.minStock);
+  const badge = document.getElementById('alert-badge');
+  const mobileDot = document.getElementById('mobile-alert-dot');
+  const banner = document.getElementById('alert-banner');
+
+  if (criticals.length > 0) {
+    badge.textContent = criticals.length;
+    badge.style.display = 'flex';
+    mobileDot.style.display = 'block';
+    banner.style.display = 'flex';
+    document.getElementById('alert-banner-text').textContent =
+      `⚠️ ${criticals.length} item(s) com estoque crítico!`;
+  } else {
+    badge.style.display = 'none';
+    mobileDot.style.display = 'none';
+    banner.style.display = 'none';
+  }
+}
+
+// ── Category Filters ───────────────────────────────────────
+function updateCategoryFilters() {
+  const cats = [...new Set(items.map(i => i.category).filter(Boolean))].sort();
+  const datalist = document.getElementById('categories-datalist');
+  const filters = ['inventory-category-filter', 'chart-category-filter'];
+
+  datalist.innerHTML = cats.map(c => `<option value="${c}">`).join('');
+  filters.forEach(id => {
+    const sel = document.getElementById(id);
+    const val = sel.value;
+    sel.innerHTML = `<option value="">Todas as categorias</option>` +
+      cats.map(c => `<option value="${c}" ${c===val?'selected':''}>${c}</option>`).join('');
+  });
+}
+
+// ── Dashboard ──────────────────────────────────────────────
+function renderDashboard() {
+  // Date
+  document.getElementById('dash-date').textContent = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+  });
+
+  // Stats
+  document.getElementById('stat-total-items').textContent = items.length;
+
+  const criticals = items.filter(i => i.quantity <= i.minStock);
+  document.getElementById('stat-alerts').textContent = criticals.length;
+
+  const totalValue = items.reduce((sum, i) => sum + (i.quantity * (i.lastPrice || 0)), 0);
+  document.getElementById('stat-total-value').textContent = formatCurrency(totalValue);
+
+  const now = new Date();
+  const eventsThisMonth = events.filter(e => {
+    const d = new Date(e.date);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  });
+  document.getElementById('stat-events-month').textContent = eventsThisMonth.length;
+
+  // Alerts table
+  const alertsSection = document.getElementById('dash-alerts-section');
+  const alertsTbody   = document.getElementById('dash-alerts-tbody');
+  if (criticals.length > 0) {
+    alertsSection.style.display = 'block';
+    alertsTbody.innerHTML = criticals.map(i => `
+      <tr>
+        <td><strong>${esc(i.name)}</strong></td>
+        <td>${esc(i.category || '—')}</td>
+        <td>${formatNum(i.quantity)} ${esc(i.unit)}</td>
+        <td>${formatNum(i.minStock)} ${esc(i.unit)}</td>
+        <td><span class="badge badge-critical">Crítico</span></td>
+      </tr>
+    `).join('');
+  } else {
+    alertsSection.style.display = 'none';
+  }
+
+  // Recent movements (last 5)
+  const recentMov = movements.slice(0, 5);
+  const movTbody = document.getElementById('dash-movements-tbody');
+  movTbody.innerHTML = recentMov.length ? recentMov.map(m => {
+    const item = items.find(i => i.id === m.itemId);
+    return `<tr>
+      <td>${formatDate(m.date)}</td>
+      <td>${esc(item?.name || '—')}</td>
+      <td><span class="badge ${m.type==='in'?'badge-ok':'badge-critical'}">${m.type==='in'?'Entrada':'Saída'}</span></td>
+      <td>${formatNum(m.quantity)} ${esc(item?.unit||'')}</td>
+      <td>${esc(m.notes || '—')}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="5" class="empty-cell">Nenhuma movimentação ainda</td></tr>`;
+
+  // Recent events (last 3)
+  const recentEvs = events.slice(0, 3);
+  const evList = document.getElementById('dash-events-list');
+  evList.innerHTML = recentEvs.length ? recentEvs.map(e => `
+    <div class="event-mini-item">
+      <div>
+        <div style="font-weight:600;">${esc(e.name)}</div>
+        <div style="font-size:0.75rem; color: var(--text-muted);">${formatDate(e.date)} · ${esc(e.responsible||'')}</div>
+      </div>
+      <span class="badge ${statusBadgeClass(e.status)}">${statusLabel(e.status)}</span>
+    </div>
+  `).join('') : `<p class="empty-msg">Nenhum evento cadastrado</p>`;
+}
+
+// ── Inventory ──────────────────────────────────────────────
+function renderInventory() {
+  const search   = (document.getElementById('inventory-search')?.value || '').toLowerCase();
+  const catFilter= document.getElementById('inventory-category-filter')?.value || '';
+  const alertFil = document.getElementById('inventory-alert-filter')?.value || '';
+
+  let filtered = items.filter(i => {
+    const matchSearch = !search ||
+      i.name.toLowerCase().includes(search) ||
+      (i.category||'').toLowerCase().includes(search);
+    const matchCat = !catFilter || i.category === catFilter;
+    const isCritical = i.quantity <= i.minStock;
+    const matchAlert = !alertFil ||
+      (alertFil === 'critical' && isCritical) ||
+      (alertFil === 'ok' && !isCritical);
+    return matchSearch && matchCat && matchAlert;
+  });
+
+  const tbody = document.getElementById('inventory-tbody');
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty-cell">Nenhum item encontrado</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(i => {
+    const isCritical = i.quantity <= i.minStock;
+    const ph = i.priceHistory || [];
+    const prices = ph.map(p => p.price).filter(Boolean);
+    const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
+    const bestPrice = prices.length ? Math.min(...prices) : null;
+
+    return `<tr>
+      <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}}</td>
+      <td>${esc(i.category||'—')}</td>
+      <td>${esc(i.unit)}</td>
+      <td style="font-weight:600;">${formatNum(i.quantity)}</td>
+      <td>${formatNum(i.minStock)}</td>
+      <td>${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}</td>
+      <td>${avgPrice  != null ? formatCurrency(avgPrice)  : '—'}</td>
+      <td>${bestPrice != null ? formatCurrency(bestPrice) : '—'}</td>
+      <td><span class="badge ${isCritical?'badge-critical':'badge-ok'}">${isCritical?'Crítico':'Normal'}</span></td>
+      <td>
+        <div class="actions-cell">
+          <button class="icon-btn" onclick="viewPriceHistory('${i.id}')" title="Histórico de preços">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </button>
+          <button class="icon-btn" onclick="openMovementModal('${i.id}')" title="Registrar movimentação">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
+          </button>
+          <button class="icon-btn" onclick="editItem('${i.id}')" title="Editar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="icon-btn danger" onclick="deleteItem('${i.id}')" title="Excluir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Item CRUD ──────────────────────────────────────────────
+function openItemModal(id) {
+  document.getElementById('item-form').reset();
+  document.getElementById('item-id').value = '';
+  document.getElementById('item-modal-title').textContent = 'Novo Item';
+  document.getElementById('item-submit-btn').textContent = 'Salvar Item';
+  openModal('item-modal');
+}
+
+function editItem(id) {
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+
+  document.getElementById('item-id').value         = id;
+  document.getElementById('item-name').value       = item.name;
+  document.getElementById('item-category').value   = item.category || '';
+  document.getElementById('item-unit').value       = item.unit;
+  document.getElementById('item-quantity').value   = item.quantity;
+  document.getElementById('item-min-stock').value  = item.minStock;
+  document.getElementById('item-last-price').value = item.lastPrice || '';
+  document.getElementById('item-notes').value      = item.notes || '';
+  document.getElementById('item-modal-title').textContent = 'Editar Item';
+  document.getElementById('item-submit-btn').textContent  = 'Atualizar Item';
+  openModal('item-modal');
+}
+
+async function saveItem(e) {
+  e.preventDefault();
+  const id       = document.getElementById('item-id').value;
+  const name     = document.getElementById('item-name').value.trim();
+  const category = document.getElementById('item-category').value.trim();
+  const unit     = document.getElementById('item-unit').value;
+  const quantity = parseFloat(document.getElementById('item-quantity').value);
+  const minStock = parseFloat(document.getElementById('item-min-stock').value);
+  const lastPriceVal = document.getElementById('item-last-price').value;
+  const lastPrice = lastPriceVal ? parseFloat(lastPriceVal) : null;
+  const notes    = document.getElementById('item-notes').value.trim();
+
+  const btn = document.getElementById('item-submit-btn');
+  btn.disabled = true;
+
+  try {
+    if (id) {
+      // EDIT existing
+      const existing = items.find(i => i.id === id);
+      const updateData = { name, category, unit, quantity, minStock, notes, updatedAt: serverTimestamp() };
+
+      // If price changed, add to history
+      if (lastPrice != null && lastPrice !== existing.lastPrice) {
+        const history = existing.priceHistory || [];
+        history.push({ price: lastPrice, date: new Date().toISOString().split('T')[0] });
+        updateData.priceHistory = history;
+        updateData.lastPrice = lastPrice;
+      }
+      await updateDoc(doc(db, 'items', id), updateData);
+      toast('Item atualizado com sucesso!', 'success');
+    } else {
+      // NEW item
+      const priceHistory = lastPrice != null
+        ? [{ price: lastPrice, date: new Date().toISOString().split('T')[0] }]
+        : [];
+      await addDoc(collection(db, 'items'), {
+        name, category, unit, quantity, minStock, lastPrice, notes, priceHistory,
+        createdAt: serverTimestamp()
+      });
+      toast('Item adicionado com sucesso!', 'success');
+    }
+
+    await loadItems();
+    updateAlerts();
+    closeModal('item-modal');
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+  } catch(err) {
+    toast('Erro ao salvar item: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteItem(id) {
+  if (!confirm('Tem certeza que deseja excluir este item? Esta ação não pode ser desfeita.')) return;
+  try {
+    await deleteDoc(doc(db, 'items', id));
+    await loadItems();
+    updateAlerts();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast('Item excluído.', 'success');
+  } catch(err) {
+    toast('Erro ao excluir: ' + err.message, 'error');
+  }
+}
+
+function viewPriceHistory(id) {
+  const item = items.find(i => i.id === id);
+  if (!item) return;
+
+  const ph = item.priceHistory || [];
+  document.getElementById('price-history-title').textContent = `Histórico de Preços — ${item.name}`;
+  const prices = ph.map(p => p.price).filter(Boolean);
+  const avg  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
+  const best = prices.length ? Math.min(...prices) : null;
+
+  document.getElementById('price-history-content').innerHTML = `
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:16px;">
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Último Preço</span>
+        <span style="font-size:1.2rem; font-weight:700; color:var(--brown-dark)">${item.lastPrice!=null?formatCurrency(item.lastPrice):'—'}</span>
+      </div>
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Melhor Preço</span>
+        <span style="font-size:1.2rem; font-weight:700; color:var(--green)">${best!=null?formatCurrency(best):'—'}</span>
+      </div>
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Preço Médio</span>
+        <span style="font-size:1.2rem; font-weight:700; color:var(--brown-mid)">${avg!=null?formatCurrency(avg):'—'}</span>
+      </div>
+    </div>
+    ${ph.length ? `
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Data</th><th>Preço</th><th>vs. Média</th></tr></thead>
+        <tbody>
+          ${ph.slice().reverse().map(p => {
+            const diff = avg ? ((p.price - avg) / avg * 100) : 0;
+            const cls  = diff > 2 ? 'price-up' : diff < -2 ? 'price-down' : 'price-neutral';
+            return `<tr>
+              <td>${formatDate(p.date)}</td>
+              <td><strong>${formatCurrency(p.price)}</strong></td>
+              <td class="${cls}">${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>` : '<p class="empty-msg">Nenhum histórico de preço ainda.</p>'}
+  `;
+  openModal('price-history-modal');
+}
+
+// ── Events ─────────────────────────────────────────────────
+function openEventModal(id) {
+  document.getElementById('event-form').reset();
+  document.getElementById('event-id').value = '';
+  document.getElementById('event-modal-title').textContent = 'Novo Evento';
+  document.getElementById('event-items-list').innerHTML = '';
+  document.getElementById('event-date').value = new Date().toISOString().split('T')[0];
+  addEventItemRow(); // Add one blank row
+  openModal('event-modal');
+}
+
+function addEventItemRow(item = null) {
+  const container = document.getElementById('event-items-list');
+  const idx = container.children.length;
+  const itemOptions = items.map(i =>
+    `<option value="${i.id}" ${item && item.itemId===i.id?'selected':''}>${esc(i.name)} (${esc(i.unit)})</option>`
+  ).join('');
+
+  const row = document.createElement('div');
+  row.className = 'event-item-row';
+  row.innerHTML = `
+    <div class="form-group" style="margin:0">
+      <label style="font-size:0.75rem">Produto</label>
+      <select name="event-item-select" required>
+        <option value="">Selecione...</option>
+        ${itemOptions}
+      </select>
+    </div>
+    <div class="form-group" style="margin:0">
+      <label style="font-size:0.75rem">Qtd. Levada</label>
+      <input type="number" name="event-item-qty" min="0.01" step="0.01" placeholder="0" value="${item?.quantity||''}" required />
+    </div>
+    <div class="form-group" style="margin:0">
+      <label style="font-size:0.75rem">Qtd. Voltou</label>
+      <input type="number" name="event-item-returned" min="0" step="0.01" placeholder="0" value="${item?.returned||''}" />
+    </div>
+    <button type="button" class="icon-btn danger" onclick="this.parentElement.remove()" title="Remover" style="align-self:flex-end; margin-bottom:2px;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  `;
+  container.appendChild(row);
+}
+
+function removeEventItemRow(btn) {
+  btn.closest('.event-item-row').remove();
+}
+
+function editEvent(id) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  document.getElementById('event-id').value = id;
+  document.getElementById('event-name').value = ev.name;
+  document.getElementById('event-date').value = ev.date;
+  document.getElementById('event-responsible').value = ev.responsible || '';
+  document.getElementById('event-notes').value = ev.notes || '';
+  document.getElementById('event-items-list').innerHTML = '';
+  (ev.items || []).forEach(item => addEventItemRow(item));
+  document.getElementById('event-modal-title').textContent = 'Editar Evento';
+  openModal('event-modal');
+}
+
+async function saveEvent(e) {
+  e.preventDefault();
+  const id = document.getElementById('event-id').value;
+  const name = document.getElementById('event-name').value.trim();
+  const date = document.getElementById('event-date').value;
+  const responsible = document.getElementById('event-responsible').value.trim();
+  const notes = document.getElementById('event-notes').value.trim();
+
+  // Collect items
+  const rows = document.querySelectorAll('#event-items-list .event-item-row');
+  const eventItems = [];
+  for (const row of rows) {
+    const itemId  = row.querySelector('[name="event-item-select"]').value;
+    const qty     = parseFloat(row.querySelector('[name="event-item-qty"]').value);
+    const returned= parseFloat(row.querySelector('[name="event-item-returned"]').value) || 0;
+    if (itemId && qty > 0) {
+      const itemObj = items.find(i => i.id === itemId);
+      eventItems.push({ itemId, quantity: qty, returned, itemName: itemObj?.name || '' });
+    }
+  }
+
+  const token = id ? (events.find(ev=>ev.id===id)?.token || genToken()) : genToken();
+  const data = { name, date, responsible, notes, items: eventItems, token, status: 'open', updatedAt: serverTimestamp() };
+
+  try {
+    if (id) {
+      await updateDoc(doc(db, 'events', id), data);
+      toast('Evento atualizado!', 'success');
+    } else {
+      data.createdAt = serverTimestamp();
+      await addDoc(collection(db, 'events'), data);
+      toast('Evento criado!', 'success');
+    }
+    await loadEvents();
+    closeModal('event-modal');
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+  } catch(err) {
+    toast('Erro ao salvar evento: ' + err.message, 'error');
+  }
+}
+
+async function deleteEvent(id) {
+  if (!confirm('Deseja excluir este evento?')) return;
+  try {
+    await deleteDoc(doc(db, 'events', id));
+    await loadEvents();
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast('Evento excluído.', 'success');
+  } catch(err) {
+    toast('Erro: ' + err.message, 'error');
+  }
+}
+
+function renderEvents() {
+  const filter = document.getElementById('event-status-filter').value;
+  let filtered = events.filter(e => !filter || e.status === filter);
+
+  const container = document.getElementById('events-list');
+  if (!filtered.length) {
+    container.innerHTML = `
+      <div class="empty-card">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <p>Nenhum evento encontrado</p>
+        <button class="btn btn-primary btn-sm" onclick="openEventModal()">Criar evento</button>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(ev => `
+    <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
+      <div class="event-card-header">
+        <div>
+          <div class="event-card-title">${esc(ev.name)}</div>
+          <div class="event-card-date">${formatDate(ev.date)}</div>
+        </div>
+        <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+      </div>
+      <div class="event-card-meta">
+        <div class="event-card-resp">👤 ${esc(ev.responsible||'—')}</div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">📦 ${(ev.items||[]).length} item(s)</div>
+        ${ev.publicNotes ? `<div style="font-size:0.8rem; color:var(--brown-mid); font-weight:600;">💬 Obs. Retorno: ${esc(ev.publicNotes)}</div>` : ''}
+        ${ev.notes ? `<div style="font-size:0.8rem; color:var(--text-muted);">📝 ${esc(ev.notes)}</div>` : ''}
+      </div>
+      <div class="event-card-actions">
+        ${ev.status === 'returned_pending' 
+          ? `<button class="btn btn-primary btn-sm" onclick="viewEventDetail('${ev.id}')">Conferir e Dar Baixa</button>` 
+          : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`}
+        <button class="btn btn-ghost btn-sm" onclick="generateEventLink('${ev.id}')">🔗 Link</button>
+        ${ev.status !== 'closed' ? `<button class="btn btn-ghost btn-sm" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
+        ${ev.status !== 'closed' && ev.status !== 'returned_pending' ? `<button class="btn btn-primary btn-sm" onclick="closeEventItems('${ev.id}')">Encerrar</button>` : ''}
+        <button class="btn btn-ghost btn-sm danger" style="color:var(--alert-red)" onclick="deleteEvent('${ev.id}')">Excluir</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function generateEventLink(id) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  
+  // Use clean URL /event-public?id= to prevent static server redirects from stripping query params
+  const url = `${window.location.origin}/event-public?id=${ev.id}`;
+  
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      toast('Link do evento copiado com sucesso!', 'success');
+    }).catch(() => {
+      prompt('Copie o link do evento abaixo:', url);
+    });
+  } else {
+    prompt('Copie o link do evento abaixo:', url);
+  }
+}
+
+function viewEventDetail(id) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  document.getElementById('event-detail-title').textContent = ev.name;
+
+  const usedItems = (ev.items || []).map(ei => {
+    const item = items.find(i => i.id === ei.itemId);
+    const consumed = Math.max(0, ei.quantity - (ei.returned || 0));
+    return { ...ei, item, consumed };
+  });
+
+  document.getElementById('event-detail-content').innerHTML = `
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:20px;">
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Data</span>
+        <span style="font-weight:700">${formatDate(ev.date)}</span>
+      </div>
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Responsável</span>
+        <span style="font-weight:700">${esc(ev.responsible||'—')}</span>
+      </div>
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Status</span>
+        <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+      </div>
+    </div>
+    ${ev.publicNotes ? `<div style="padding:12px; background:var(--amber-bg); border:1px solid var(--amber); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem;">💬 <strong>Obs. enviada pelo organizador no retorno:</strong> ${esc(ev.publicNotes)}</div>` : ''}
+    ${ev.notes ? `<div style="padding:12px; background:var(--cream); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem;">${esc(ev.notes)}</div>` : ''}
+    
+    <div class="section-header" style="margin-bottom:8px;">
+      <h4>Conferência de Itens do Evento</h4>
+      <span class="section-hint">Você pode ajustar a quantidade que voltou antes de dar baixa</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Produto</th><th>Qtd. Levada</th><th>Qtd. Voltou</th><th>Consumido (Baixa)</th></tr></thead>
+        <tbody>
+          ${usedItems.length ? usedItems.map((ei, idx) => `
+            <tr>
+              <td><strong>${esc(ei.item?.name||ei.itemName||'—')}</strong></td>
+              <td>${formatNum(ei.quantity)} ${esc(ei.item?.unit||'')}</td>
+              <td>
+                ${ev.status !== 'closed' ? `
+                  <input type="number" id="detail-ret-input-${idx}" data-itemid="${ei.itemId}" data-took="${ei.quantity}" value="${ei.returned||0}" step="0.01" min="0" 
+                    style="width:80px; padding:4px 8px; border:1px solid var(--border); border-radius:4px;"
+                    onchange="updateDetailConsumed(${idx})" /> ${esc(ei.item?.unit||'')}
+                ` : `${formatNum(ei.returned||0)} ${esc(ei.item?.unit||'')}`}
+              </td>
+              <td>
+                <strong id="detail-consumed-${idx}" style="color:var(--alert-red)">${formatNum(ei.consumed)} ${esc(ei.item?.unit||'')}</strong>
+              </td>
+            </tr>`).join('') : '<tr><td colspan="4" class="empty-cell">Nenhum item neste evento</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    ${ev.status !== 'closed' ? `
+      <div class="modal-actions" style="padding-top:12px;">
+        <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
+        <button class="btn btn-primary" onclick="closeEventItems('${ev.id}')">Encerrar e dar baixa no estoque</button>
+      </div>` : `
+      <div class="modal-actions" style="padding-top:12px;">
+        <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
+      </div>`}
+  `;
+  openModal('event-detail-modal');
+}
+
+async function closeEventItems(id) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  if (!confirm(`Encerrar o evento "${ev.name}" e dar baixa no estoque dos itens consumidos?`)) return;
+
+  try {
+    // For each event item, create a movement (out) for the consumed qty
+    for (const ei of (ev.items || [])) {
+      const consumed = ei.quantity - (ei.returned || 0);
+      if (consumed > 0) {
+        const item = items.find(i => i.id === ei.itemId);
+        const newQty = Math.max(0, (item?.quantity || 0) - consumed);
+        // Update stock
+        await updateDoc(doc(db, 'items', ei.itemId), { quantity: newQty, updatedAt: serverTimestamp() });
+        // Add movement
+        await addDoc(collection(db, 'movements'), {
+          itemId: ei.itemId,
+          type: 'out',
+          quantity: consumed,
+          date: ev.date,
+          notes: `Evento: ${ev.name}`,
+          eventId: id,
+          createdAt: serverTimestamp()
+        });
+      }
+    }
+    // Mark event as closed
+    await updateDoc(doc(db, 'events', id), { status: 'closed', closedAt: serverTimestamp() });
+
+    await loadAllData();
+    closeModal('event-detail-modal');
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast('Evento encerrado! Estoque atualizado.', 'success');
+  } catch(err) {
+    toast('Erro ao encerrar evento: ' + err.message, 'error');
+  }
+}
+
+// ── Movements ──────────────────────────────────────────────
+function openMovementModal(preItemId) {
+  document.getElementById('movement-form').reset();
+  document.getElementById('mov-date').value = new Date().toISOString().split('T')[0];
+
+  // Populate item select
+  const sel = document.getElementById('mov-item');
+  sel.innerHTML = `<option value="">Selecione...</option>` +
+    items.map(i => `<option value="${i.id}" ${i.id===preItemId?'selected':''}>${esc(i.name)} (${esc(i.unit)})</option>`).join('');
+
+  openModal('movement-modal');
+}
+
+async function saveMovement(e) {
+  e.preventDefault();
+  const itemId   = document.getElementById('mov-item').value;
+  const type     = document.getElementById('mov-type').value;
+  const quantity = parseFloat(document.getElementById('mov-quantity').value);
+  const price    = parseFloat(document.getElementById('mov-price').value) || null;
+  const date     = document.getElementById('mov-date').value;
+  const notes    = document.getElementById('mov-notes').value.trim();
+
+  if (!itemId || !quantity) return;
+
+  try {
+    const item = items.find(i => i.id === itemId);
+    const newQty = type === 'in'
+      ? (item.quantity + quantity)
+      : Math.max(0, item.quantity - quantity);
+
+    // Update item stock
+    const updateData = { quantity: newQty, updatedAt: serverTimestamp() };
+    if (type === 'in' && price) {
+      const history = [...(item.priceHistory || []), { price, date }];
+      updateData.priceHistory = history;
+      updateData.lastPrice = price;
+    }
+    await updateDoc(doc(db, 'items', itemId), updateData);
+
+    // Add movement record
+    await addDoc(collection(db, 'movements'), {
+      itemId, type, quantity, price, date, notes, createdAt: serverTimestamp()
+    });
+
+    await loadAllData();
+    closeModal('movement-modal');
+    if (currentPage === 'movements') renderMovements();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast(`${type==='in'?'Entrada':'Saída'} registrada com sucesso!`, 'success');
+  } catch(err) {
+    toast('Erro: ' + err.message, 'error');
+  }
+}
+
+async function deleteMovement(id) {
+  if (!confirm('Excluir esta movimentação? Atenção: o estoque não será revertido automaticamente.')) return;
+  try {
+    await deleteDoc(doc(db, 'movements', id));
+    await loadMovements();
+    renderMovements();
+    toast('Movimentação excluída.', 'success');
+  } catch(err) {
+    toast('Erro: ' + err.message, 'error');
+  }
+}
+
+function renderMovements() {
+  const search  = (document.getElementById('movement-search')?.value || '').toLowerCase();
+  const typeF   = document.getElementById('movement-type-filter')?.value || '';
+  const dateF   = document.getElementById('movement-date-filter')?.value || '';
+
+  let filtered = movements.filter(m => {
+    const item = items.find(i => i.id === m.itemId);
+    const matchSearch = !search ||
+      (item?.name||'').toLowerCase().includes(search) ||
+      (m.notes||'').toLowerCase().includes(search);
+    const matchType = !typeF || m.type === typeF;
+    const matchDate = !dateF || m.date === dateF;
+    return matchSearch && matchType && matchDate;
+  });
+
+  const tbody = document.getElementById('movements-tbody');
+  tbody.innerHTML = filtered.length ? filtered.map(m => {
+    const item = items.find(i => i.id === m.itemId);
+    const ev   = m.eventId ? events.find(e => e.id === m.eventId) : null;
+    const total = m.price ? m.quantity * m.price : null;
+    return `<tr>
+      <td>${formatDate(m.date)}</td>
+      <td><strong>${esc(item?.name||'—')}</strong></td>
+      <td><span class="badge ${m.type==='in'?'badge-ok':'badge-critical'}">${m.type==='in'?'Entrada':'Saída'}</span></td>
+      <td>${formatNum(m.quantity)} ${esc(item?.unit||'')}</td>
+      <td>${m.price != null ? formatCurrency(m.price) : '—'}</td>
+      <td>${total  != null ? formatCurrency(total)   : '—'}</td>
+      <td>${ev ? esc(ev.name) : '—'}</td>
+      <td>${esc(m.notes||'—')}</td>
+      <td>
+        <div class="actions-cell">
+          <button class="icon-btn danger" onclick="deleteMovement('${m.id}')" title="Excluir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="9" class="empty-cell">Nenhuma movimentação encontrada</td></tr>`;
+}
+
+// ── Financial ──────────────────────────────────────────────
+function renderFinancial() {
+  const monthInput = document.getElementById('financial-month');
+  if (!monthInput.value) {
+    const now = new Date();
+    monthInput.value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  }
+  const [year, month] = monthInput.value.split('-').map(Number);
+
+  // Filter movements for the month
+  const monthMov = movements.filter(m => {
+    const d = new Date(m.date + 'T00:00:00');
+    return d.getFullYear() === year && d.getMonth()+1 === month;
+  });
+
+  const entriesVal = monthMov
+    .filter(m => m.type==='in' && m.price)
+    .reduce((s, m) => s + m.quantity * m.price, 0);
+  const exitsVal = monthMov
+    .filter(m => m.type==='out' && m.price)
+    .reduce((s, m) => s + m.quantity * m.price, 0);
+
+  document.getElementById('fin-entries').textContent = formatCurrency(entriesVal);
+  document.getElementById('fin-exits').textContent   = formatCurrency(exitsVal);
+  document.getElementById('fin-total').textContent   = formatCurrency(entriesVal + exitsVal);
+  document.getElementById('fin-events-closed').textContent = events.filter(e => e.status==='closed').length;
+
+  // Price comparison
+  const tbody = document.getElementById('price-comparison-tbody');
+  const itemsWithPrices = items.filter(i => (i.priceHistory||[]).length > 0);
+  tbody.innerHTML = itemsWithPrices.length ? itemsWithPrices.map(i => {
+    const prices = i.priceHistory.map(p=>p.price).filter(Boolean);
+    const avg  = prices.reduce((a,b)=>a+b,0)/prices.length;
+    const best = Math.min(...prices);
+    const last = i.lastPrice;
+    const diff = avg ? ((last - avg)/avg*100) : 0;
+    const cls  = diff > 2 ? 'price-up' : diff < -2 ? 'price-down' : 'price-neutral';
+    return `<tr>
+      <td><strong>${esc(i.name)}</strong></td>
+      <td>${formatCurrency(last)}</td>
+      <td style="color:var(--green); font-weight:600">${formatCurrency(best)}</td>
+      <td>${formatCurrency(avg)}</td>
+      <td class="${cls}">${diff>=0?'+':''}${diff.toFixed(1)}% ${diff > 2 ? '↑ caro' : diff < -2 ? '↓ barato' : '≈ normal'}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="5" class="empty-cell">Nenhum dado de preço ainda</td></tr>`;
+
+  // Monthly history (last 12 months)
+  const histTbody = document.getElementById('monthly-history-tbody');
+  const monthRows = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(year, month-1 - i, 1);
+    const y = d.getFullYear(); const m2 = d.getMonth()+1;
+    const mv = movements.filter(mv => {
+      const dd = new Date(mv.date + 'T00:00:00');
+      return dd.getFullYear()===y && dd.getMonth()+1===m2;
+    });
+    const ins  = mv.filter(mv=>mv.type==='in' && mv.price).reduce((s,mv)=>s+mv.quantity*mv.price,0);
+    const outs = mv.filter(mv=>mv.type==='out' && mv.price).reduce((s,mv)=>s+mv.quantity*mv.price,0);
+    monthRows.push({ label: d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}), ins, outs, total: ins-outs });
+  }
+  histTbody.innerHTML = monthRows.some(r=>r.ins>0||r.outs>0)
+    ? monthRows.map(r => `
+      <tr>
+        <td style="text-transform:capitalize">${r.label}</td>
+        <td style="color:var(--green)">${formatCurrency(r.ins)}</td>
+        <td style="color:var(--alert-red)">${formatCurrency(r.outs)}</td>
+        <td style="font-weight:700;color:${r.total>=0?'var(--green)':'var(--alert-red)'}">${formatCurrency(r.total)}</td>
+      </tr>`).join('')
+    : `<tr><td colspan="4" class="empty-cell">Sem histórico de movimentações com preço</td></tr>`;
+}
+
+// ── Charts ─────────────────────────────────────────────────
+function setChartType(type, btn) {
+  chartType = type;
+  document.querySelectorAll('.chart-type-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCharts();
+}
+
+function renderCharts() {
+  const dataType = document.getElementById('chart-data-type')?.value || 'stock';
+  const catFilter= document.getElementById('chart-category-filter')?.value || '';
+
+  let filteredItems = catFilter ? items.filter(i => i.category === catFilter) : [...items];
+
+  const COLORS = [
+    '#6B3A2A','#C49A6C','#3B1F0F','#E8D5B7','#8B5E3C',
+    '#A67C5B','#D4A76A','#5C3317','#F5ECD7','#9E6B4A'
+  ];
+
+  let labels = [], data = [];
+
+  switch(dataType) {
+    case 'stock':
+      labels = filteredItems.map(i=>i.name);
+      data   = filteredItems.map(i=>i.quantity);
+      break;
+    case 'value':
+      labels = filteredItems.map(i=>i.name);
+      data   = filteredItems.map(i=>i.quantity*(i.lastPrice||0));
+      break;
+    case 'movements': {
+      const last7 = Array.from({length:7},(_,k)=>{
+        const d = new Date(); d.setDate(d.getDate()-k);
+        return d.toISOString().split('T')[0];
+      }).reverse();
+      labels = last7.map(d => new Date(d+'T00:00:00').toLocaleDateString('pt-BR',{month:'short',day:'numeric'}));
+      data   = last7.map(d => movements.filter(m=>m.date===d && m.type==='out').reduce((s,m)=>s+m.quantity,0));
+      break;
+    }
+    case 'monthly': {
+      const now = new Date();
+      const months = Array.from({length:6},(_,k)=>{
+        const d = new Date(now.getFullYear(), now.getMonth()-k, 1);
+        return { y: d.getFullYear(), m: d.getMonth()+1, label: d.toLocaleDateString('pt-BR',{month:'short', year:'2-digit'}) };
+      }).reverse();
+      labels = months.map(m=>m.label);
+      data   = months.map(({y,m}) =>
+        movements.filter(mv=>{
+          const d=new Date(mv.date+'T00:00:00');
+          return d.getFullYear()===y && d.getMonth()+1===m && mv.type==='in' && mv.price;
+        }).reduce((s,mv)=>s+mv.quantity*mv.price,0)
+      );
+      break;
+    }
+  }
+
+  // Destroy old chart
+  if (mainChart) { mainChart.destroy(); mainChart = null; }
+
+  const ctx = document.getElementById('main-chart');
+  if (!ctx) return;
+
+  // For scatter, convert data to {x,y} format
+  let chartData = data;
+  if (chartType === 'scatter') {
+    chartData = data.map((v,i) => ({ x: i, y: v }));
+  }
+
+  const isCircular = ['pie','doughnut'].includes(chartType);
+
+  mainChart = new Chart(ctx, {
+    type: chartType === 'area' ? 'line' : chartType,
+    data: {
+      labels,
+      datasets: [{
+        label: dataTypeLabel(dataType),
+        data: chartType === 'scatter' ? chartData : data,
+        backgroundColor: isCircular
+          ? COLORS.slice(0, labels.length)
+          : 'rgba(107,58,42,0.75)',
+        borderColor: isCircular ? COLORS.slice(0,labels.length) : '#6B3A2A',
+        borderWidth: 2,
+        fill: chartType === 'area',
+        tension: 0.4,
+        pointRadius: chartType === 'scatter' ? 8 : 4,
+        pointBackgroundColor: '#C49A6C',
+        pointBorderColor: '#3B1F0F',
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: isCircular ? 'right' : 'top', labels: { color: '#3B1F0F', font: { size: 12 } } },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const v = chartType==='scatter' ? ctx.raw.y : ctx.raw;
+              return dataType.includes('value') || dataType==='monthly'
+                ? ` ${formatCurrency(v)}`
+                : ` ${formatNum(v)}`;
+            }
+          }
+        }
+      },
+      scales: isCircular ? {} : {
+        y: {
+          beginAtZero: true,
+          grid: { color: 'rgba(196,154,108,0.2)' },
+          ticks: { color: '#6B5744' }
+        },
+        x: {
+          grid: { color: 'rgba(196,154,108,0.1)' },
+          ticks: { color: '#6B5744' }
+        }
+      }
+    }
+  });
+
+  // Mini charts
+  renderTopStockChart();
+  renderTopValueChart();
+}
+
+function renderTopStockChart() {
+  if (topStockChart) { topStockChart.destroy(); topStockChart = null; }
+  const ctx = document.getElementById('top-stock-chart');
+  if (!ctx) return;
+  const top5 = [...items].sort((a,b)=>b.quantity-a.quantity).slice(0,5);
+  topStockChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: top5.map(i=>i.name),
+      datasets: [{ label: 'Quantidade', data: top5.map(i=>i.quantity),
+        backgroundColor: 'rgba(107,58,42,0.75)', borderColor: '#6B3A2A', borderWidth: 2 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, ticks: { color:'#6B5744' }, grid: { color:'rgba(196,154,108,0.2)' } },
+        y: { ticks: { color:'#6B5744' } }
+      }
+    }
+  });
+}
+
+function renderTopValueChart() {
+  if (topValueChart) { topValueChart.destroy(); topValueChart = null; }
+  const ctx = document.getElementById('top-value-chart');
+  if (!ctx) return;
+  const top5 = [...items]
+    .map(i => ({ ...i, value: i.quantity*(i.lastPrice||0) }))
+    .sort((a,b)=>b.value-a.value).slice(0,5);
+  topValueChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: top5.map(i=>i.name),
+      datasets: [{ label: 'Valor R$', data: top5.map(i=>i.value),
+        backgroundColor: 'rgba(196,154,108,0.75)', borderColor: '#C49A6C', borderWidth: 2 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${formatCurrency(ctx.raw)}` } } },
+      scales: {
+        x: { beginAtZero: true, ticks: { color:'#6B5744', callback: v => formatCurrency(v) }, grid: { color:'rgba(196,154,108,0.2)' } },
+        y: { ticks: { color:'#6B5744' } }
+      }
+    }
+  });
+}
+
+// ── CSV Export ─────────────────────────────────────────────
+function exportCSV() {
+  const rows = [['Produto','Categoria','Unidade','Quantidade','Mínimo','Último Preço','Preço Médio','Melhor Preço','Status']];
+  items.forEach(i => {
+    const prices = (i.priceHistory||[]).map(p=>p.price).filter(Boolean);
+    const avg = prices.length ? (prices.reduce((a,b)=>a+b,0)/prices.length).toFixed(2) : '';
+    const best = prices.length ? Math.min(...prices).toFixed(2) : '';
+    rows.push([i.name, i.category||'', i.unit, i.quantity, i.minStock, i.lastPrice||'', avg, best, i.quantity<=i.minStock?'Crítico':'Normal']);
+  });
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob(['\uFEFF'+csv], { type:'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `estoque-me_${new Date().toISOString().split('T')[0]}.csv`;
+  a.click();
+  toast('Relatório CSV exportado!', 'success');
+}
+
+// ── Modal Helpers ──────────────────────────────────────────
+function openModal(id) {
+  const el = document.getElementById(id);
+  el.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(id) {
+  document.getElementById(id).style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+// Close modal on backdrop click
+document.querySelectorAll('.modal-overlay').forEach(el => {
+  el.addEventListener('click', e => {
+    if (e.target === el) closeModal(el.id);
+  });
+});
+
+// ── Toast ──────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast ${type}`;
+  el.style.display = 'block';
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+// ── Utilities ──────────────────────────────────────────────
+function esc(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function formatCurrency(v) {
+  return Number(v).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+}
+
+function formatNum(v) {
+  return Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+}
+
+function formatDate(str) {
+  if (!str) return '—';
+  // Handles YYYY-MM-DD strings without timezone issues
+  const parts = str.split('-');
+  if (parts.length === 3) {
+    return new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2])).toLocaleDateString('pt-BR');
+  }
+  return new Date(str).toLocaleDateString('pt-BR');
+}
+
+function genToken() {
+  return Math.random().toString(36).substring(2,10) + Math.random().toString(36).substring(2,10);
+}
+
+function statusLabel(s) {
+  return { open:'Aberto', returned_pending:'🔔 Retorno Declarado', in_progress:'Em andamento', closed:'Encerrado' }[s] || s;
+}
+
+function statusBadgeClass(s) {
+  return { open:'badge-open', returned_pending:'badge-warning', in_progress:'badge-progress', closed:'badge-closed' }[s] || 'badge-open';
+}
+
+function dataTypeLabel(t) {
+  return { stock:'Quantidade em Estoque', value:'Valor em Estoque', movements:'Saídas (7 dias)', monthly:'Gasto Mensal' }[t] || t;
+}

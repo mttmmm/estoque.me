@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESTOQUE-ME — Retorno de Evento</title>
+  <meta name="description" content="Informe o que retornou do evento para o sistema de estoque." />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body {
+      background: radial-gradient(circle at 50% 35%, #2A150A 0%, #170B05 70%, #0F0603 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      color: var(--text-primary);
+    }
+    .event-public-card {
+      background: var(--white);
+      border-radius: var(--radius-xl);
+      padding: 36px;
+      width: 100%;
+      max-width: 640px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+      animation: slideUp 0.4s ease;
+    }
+    .event-pub-logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .event-pub-logo svg { width: 36px; height: 36px; color: var(--brown-mid); }
+    .event-pub-logo span { font-family: 'GeistPixel', monospace; font-size: 1.3rem; color: var(--brown-dark); font-weight: 700; }
+    .event-pub-title { font-size: 1.6rem; font-weight: 700; color: var(--brown-dark); margin-bottom: 6px; }
+    .event-pub-meta { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .event-pub-meta span { display: inline-flex; align-items: center; gap: 6px; }
+
+    .items-card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .pub-item-card {
+      background: var(--off-white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .pub-item-info { flex: 1; min-width: 180px; }
+    .pub-item-name { font-size: 1rem; font-weight: 700; color: var(--brown-dark); }
+    .pub-item-took { font-size: 0.85rem; color: var(--brown-mid); font-weight: 600; margin-top: 2px; }
+
+    .qty-control { display: flex; align-items: center; gap: 8px; }
+    .qty-control input {
+      width: 90px;
+      text-align: center;
+      padding: 8px 10px;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--brown-dark);
+      background: var(--white);
+      outline: none;
+    }
+    .qty-control input:focus { border-color: var(--brown-mid); box-shadow: 0 0 0 3px rgba(107,58,42,0.12); }
+    .qty-btn {
+      width: 34px; height: 34px;
+      border: 1.5px solid var(--border);
+      background: var(--white);
+      border-radius: var(--radius-sm);
+      font-size: 1.2rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--brown-mid);
+      transition: all 0.2s;
+    }
+    .qty-btn:hover { background: var(--cream); border-color: var(--brown-light); }
+
+    #loading-state { text-align: center; padding: 48px 16px; color: var(--text-muted); }
+    .section-title { font-size: 0.95rem; font-weight: 700; color: var(--brown-dark); margin-bottom: 12px; }
+
+    .event-select-box {
+      margin-top: 16px;
+      padding: 16px;
+      background: var(--cream);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+
+    @media (max-width: 480px) {
+      .event-public-card { padding: 24px 16px; }
+      .pub-item-card { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .qty-control { width: 100%; justify-content: flex-end; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="event-public-card">
+  <div class="event-pub-logo">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 36 L32 58" />
+      <path d="M10 26 L10 48 L32 58 L54 48 L54 26" />
+      <path d="M32 16 L32 36" opacity="0.6" />
+      <path d="M10 26 L32 16 L54 26 L32 36 Z" opacity="0.4" />
+      <path d="M10 26 L4 34 L26 44 L32 36" />
+      <path d="M54 26 L60 34 L38 44 L32 36" />
+      <path d="M10 26 L4 18 L26 8 L32 16" />
+      <path d="M54 26 L60 18 L38 8 L32 16" />
+    </svg>
+    <span>ESTOQUE<span style="color:var(--brown-light)">-ME</span></span>
+  </div>
+
+  <div id="loading-state">
+    <div style="width:36px;height:36px;border:3px solid var(--cream);border-top-color:var(--brown-mid);border-radius:50%;animation:spin 0.7s linear infinite;margin:0 auto 12px;"></div>
+    Carregando informações do evento...
+  </div>
+
+  <div id="event-form-wrap" style="display:none;">
+    <h1 class="event-pub-title" id="pub-event-name"></h1>
+    <div class="event-pub-meta">
+      <span>📅 <strong id="pub-event-date"></strong></span>
+      <span>👤 Responsável: <strong id="pub-event-responsible"></strong></span>
+    </div>
+
+    <div style="margin-bottom:20px; padding:12px 16px; background:var(--amber-bg); border:1px solid var(--amber); border-radius:var(--radius-md); font-size:0.875rem; color:var(--text-primary);">
+      ℹ️ <strong>Instruções:</strong> Confira os itens levados abaixo e informe a <strong>quantidade que voltou/sobrou</strong> ao final do evento.
+    </div>
+
+    <div class="section-title">📦 Itens do Evento</div>
+    <div class="items-card-list" id="pub-items-list"></div>
+
+    <div class="form-group" style="margin-bottom:24px;">
+      <label for="pub-notes" style="font-size:0.8rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em;">Observações do Retorno (Opcional)</label>
+      <input type="text" id="pub-notes" placeholder="Ex: Sobrou 4L de leite intactos..." style="width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:var(--radius-sm); font-size:0.9rem;" />
+    </div>
+
+    <button type="button" class="btn btn-primary btn-full" id="submit-pub-btn" onclick="submitReturnReport()" style="padding:14px; font-size:1rem;">
+      <span>Enviar Relatório de Retorno ✓</span>
+    </button>
+  </div>
+
+  <div id="done-state" style="display:none; text-align:center; padding:32px 0;">
+    <div style="font-size:3.5rem; margin-bottom:12px;">✅</div>
+    <h2 style="color:var(--brown-dark); margin-bottom:8px;">Relatório Enviado com Sucesso!</h2>
+    <p style="color:var(--text-secondary); font-size:0.95rem; line-height:1.5;">O administrador recebeu os dados do retorno do evento e fará a conferência para dar a baixa final no estoque.</p>
+    <div style="margin-top:20px; padding:12px; background:var(--cream); border-radius:var(--radius-md); font-size:0.85rem; color:var(--brown-mid); font-weight:600;">
+      Você já pode fechar esta página. Obrigado!
+    </div>
+  </div>
+
+  <div id="error-state" style="display:none; text-align:center; padding:24px 0;">
+    <div style="font-size:3rem; margin-bottom:12px;">⚠️</div>
+    <h2 style="color:var(--brown-dark); margin-bottom:8px;">Selecione um Evento</h2>
+    <p style="color:var(--text-muted); font-size:0.9rem;" id="error-msg">Nenhum evento especificado na URL.</p>
+    <div id="event-selector-wrap" style="display:none;" class="event-select-box">
+      <label for="event-picker" style="font-size:0.85rem; font-weight:700; color:var(--brown-dark); display:block; margin-bottom:8px;">Eventos Disponíveis:</label>
+      <select id="event-picker" style="width:100%; padding:10px; border-radius:6px; border:1px solid var(--border); font-size:0.95rem; margin-bottom:12px;">
+        <option value="">Selecione um evento para responder...</option>
+      </select>
+      <button type="button" class="btn btn-primary btn-full" onclick="loadSelectedEvent()">Abrir Evento</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getFirestore, collection, getDocs, query, where, doc, getDoc, updateDoc, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getAuth, signInAnonymously
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import firebaseConfig from './firebase-config.js';
+
+const app  = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db   = getFirestore(app);
+
+let currentEventDoc = null;
+let eventItems = [];
+let itemsCatalog = [];
+const eventParam = new URLSearchParams(window.location.search).get('id') || new URLSearchParams(window.location.search).get('token');
+
+async function init() {
+  try {
+    try { await signInAnonymously(auth); } catch(e) {}
+
+    // Load items catalog for units
+    try {
+      const itemSnap = await getDocs(collection(db, 'items'));
+      itemsCatalog = itemSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch(e) {}
+
+    if (!eventParam) {
+      await handleMissingParam();
+      return;
+    }
+
+    await loadEventByIdOrToken(eventParam);
+
+  } catch(err) {
+    console.error("Initialization error:", err);
+    showError("Erro ao carregar evento: " + err.message);
+  }
+}
+
+async function loadEventByIdOrToken(param) {
+  currentEventDoc = null;
+
+  // 1. Try direct doc lookup by ID
+  try {
+    const directDocRef = doc(db, 'events', param);
+    const directSnap = await getDoc(directDocRef);
+    if (directSnap.exists()) {
+      currentEventDoc = directSnap;
+    }
+  } catch(e) {}
+
+  // 2. Try query by token or fallback search
+  if (!currentEventDoc) {
+    try {
+      const qSnap = await getDocs(query(collection(db, 'events'), where('token', '==', param)));
+      if (!qSnap.empty) {
+        currentEventDoc = qSnap.docs[0];
+      }
+    } catch(e) {}
+  }
+
+  // 3. Fallback search all events
+  if (!currentEventDoc) {
+    try {
+      const allSnap = await getDocs(collection(db, 'events'));
+      const matched = allSnap.docs.find(d => d.id === param || d.data().token === param);
+      if (matched) currentEventDoc = matched;
+    } catch(e) {}
+  }
+
+  if (!currentEventDoc) {
+    showError("Evento não encontrado. Verifique se o link está correto.");
+    return;
+  }
+
+  const evData = currentEventDoc.data();
+  eventItems = evData.items || [];
+
+  document.getElementById('pub-event-name').textContent = evData.name;
+  document.getElementById('pub-event-date').textContent = formatDate(evData.date);
+  document.getElementById('pub-event-responsible').textContent = evData.responsible || 'Organizador';
+
+  renderItemList();
+
+  document.getElementById('loading-state').style.display = 'none';
+  document.getElementById('error-state').style.display = 'none';
+  document.getElementById('event-form-wrap').style.display = 'block';
+}
+
+async function handleMissingParam() {
+  try {
+    const allSnap = await getDocs(collection(db, 'events'));
+    const openEvs = allSnap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(e => e.status !== 'closed');
+
+    if (openEvs.length > 0) {
+      showError("Você abriu o link geral. Selecione abaixo qual evento deseja responder:");
+      const picker = document.getElementById('event-picker');
+      picker.innerHTML = openEvs.map(e => `<option value="${e.id}">${esc(e.name)} (${formatDate(e.date)}) — ${esc(e.responsible||'')}</option>`).join('');
+      document.getElementById('event-selector-wrap').style.display = 'block';
+      return;
+    }
+  } catch(e) {}
+  showError("Nenhum evento especificado na URL. Use o botão '🔗 Link' no painel do evento para copiar a URL correta.");
+}
+
+window.loadSelectedEvent = function() {
+  const val = document.getElementById('event-picker').value;
+  if (!val) return;
+  document.getElementById('loading-state').style.display = 'block';
+  loadEventByIdOrToken(val);
+};
+
+function renderItemList() {
+  const container = document.getElementById('pub-items-list');
+  if (!eventItems.length) {
+    container.innerHTML = '<p style="text-align:center; padding:20px; color:var(--text-muted);">Nenhum item cadastrado neste evento.</p>';
+    return;
+  }
+
+  container.innerHTML = eventItems.map((ei, idx) => {
+    const catalogItem = itemsCatalog.find(i => i.id === ei.itemId);
+    const unit = catalogItem?.unit || 'un';
+    const itemName = catalogItem?.name || ei.itemName || 'Produto';
+    const tookQty = ei.quantity || 0;
+    const returnedQty = ei.returned != null ? ei.returned : 0;
+
+    return `
+      <div class="pub-item-card">
+        <div class="pub-item-info">
+          <div class="pub-item-name">${esc(itemName)}</div>
+          <div class="pub-item-took">Qtd. Levada: <strong>${tookQty} ${esc(unit)}</strong></div>
+        </div>
+        <div class="qty-control">
+          <button class="qty-btn" type="button" onclick="adjustItemQty(${idx}, -1)">−</button>
+          <input type="number" id="ret-input-${idx}" value="${returnedQty}" min="0" max="${tookQty * 2}" step="0.01" />
+          <button class="qty-btn" type="button" onclick="adjustItemQty(${idx}, 1)">+</button>
+          <span style="font-size:0.85rem; font-weight:600; color:var(--text-secondary); min-width:24px;">${esc(unit)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.adjustItemQty = function(index, delta) {
+  const input = document.getElementById(`ret-input-${index}`);
+  if (!input) return;
+  const current = parseFloat(input.value) || 0;
+  const nextVal = Math.max(0, current + delta);
+  input.value = nextVal;
+};
+
+window.submitReturnReport = async function() {
+  const btn = document.getElementById('submit-pub-btn');
+  btn.disabled = true;
+  btn.querySelector('span').textContent = 'Enviando...';
+
+  try {
+    const updatedItems = eventItems.map((ei, idx) => {
+      const input = document.getElementById(`ret-input-${idx}`);
+      const retVal = input ? (parseFloat(input.value) || 0) : (ei.returned || 0);
+      return {
+        ...ei,
+        returned: retVal
+      };
+    });
+
+    const notesVal = document.getElementById('pub-notes').value.trim();
+
+    await updateDoc(doc(db, 'events', currentEventDoc.id), {
+      items: updatedItems,
+      status: 'returned_pending',
+      publicNotes: notesVal,
+      returnedSubmittedAt: serverTimestamp()
+    });
+
+    document.getElementById('event-form-wrap').style.display = 'none';
+    document.getElementById('done-state').style.display = 'block';
+
+  } catch(err) {
+    alert("Erro ao enviar relatório: " + err.message);
+    btn.disabled = false;
+    btn.querySelector('span').textContent = 'Enviar Relatório de Retorno ✓';
+  }
+};
+
+function showError(msg) {
+  document.getElementById('loading-state').style.display = 'none';
+  if (msg) document.getElementById('error-msg').textContent = msg;
+  document.getElementById('error-state').style.display = 'block';
+}
+
+function formatDate(str) {
+  if (!str) return '—';
+  const parts = str.split('-');
+  if (parts.length === 3) return new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2])).toLocaleDateString('pt-BR');
+  return new Date(str).toLocaleDateString('pt-BR');
+}
+
+function esc(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+init();
+</script>
+
+</body>
+</html>
