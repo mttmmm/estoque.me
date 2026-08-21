@@ -884,6 +884,37 @@ body {
   vertical-align: middle;
 }
 
+.data-table tbody tr.inventory-group-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.data-table tbody tr.inventory-group-row:hover {
+  background: transparent;
+}
+
+.data-table tbody tr.inventory-group-row td {
+  background: var(--off-white);
+  padding: 12px 14px;
+}
+
+.inventory-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--brown-dark);
+  font-weight: 700;
+}
+
+.inventory-group-title small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
 .empty-cell {
   text-align: center;
   color: var(--text-muted);

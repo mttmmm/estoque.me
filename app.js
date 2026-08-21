@@ -46,6 +46,83 @@ let movements = [];
 let events    = [];
 let selectedEventIds = new Set();
 
+const DEFAULT_INVENTORY_ITEMS = [
+  { name: 'Carrinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Bike', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Ombrelone', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Lâmpadas', category: 'Equipamentos', unit: 'un', quantity: 4 },
+  { name: 'Cesto de flores', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Moinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Chocolateira', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Cúpula moinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Gaveta de borra', category: 'Equipamentos', unit: 'un', quantity: 1, notes: 'Sinalizado' },
+  { name: 'Porta filtro', category: 'Equipamentos', unit: 'un', quantity: 2, notes: 'Sinalizado' },
+  { name: 'Mangueira de esgoto', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Tamper', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Pincel', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Borracha de compactação', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Extensão', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Galão de água', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Galão de esgoto', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Caixa de gelo com pá', category: 'Equipamentos', unit: 'un', quantity: 1, notes: 'Sinalizado' },
+  { name: 'Pitcher grandes 1000ml', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Pitcher 350ml', category: 'Equipamentos', unit: 'un', quantity: 2 },
+  { name: 'Pitcher 100ml', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Pitcher/colher/tesoura', category: 'Equipamentos', unit: 'un', quantity: 6, notes: 'Composto por 3 pitchers, 2 colheres e 1 tesoura.' },
+  { name: 'Prato', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Polvilhador', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Garrafa de chantilly', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Organizador de açúcar', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Quadro para cardápio', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Máquina Bunn', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Água Bunn', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Filtro Bunn', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Bisnaga', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Suqueira', category: 'Equipamentos', unit: 'un', quantity: 0 },
+  { name: 'Borrifador', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Jarra', category: 'Equipamentos', unit: 'un', quantity: 1 },
+  { name: 'Chá quente (sachês)', category: 'Insumos de bebidas', unit: 'un', quantity: 0 },
+  { name: 'Calda chocolate/caramelo', category: 'Insumos de bebidas', unit: 'L', quantity: 0 },
+  { name: 'Chocolate quente', category: 'Insumos de bebidas', unit: 'kg', quantity: 0 },
+  { name: 'Xarope limão', category: 'Insumos de bebidas', unit: 'L', quantity: 1 },
+  { name: 'Xarope baunilha', category: 'Insumos de bebidas', unit: 'L', quantity: 0 },
+  { name: 'Xarope avelã', category: 'Insumos de bebidas', unit: 'L', quantity: 0 },
+  { name: 'Xarope caramelo', category: 'Insumos de bebidas', unit: 'L', quantity: 1 },
+  { name: 'Canudo', category: 'Insumos de bebidas', unit: 'pct', quantity: 1 },
+  { name: 'Guardanapo', category: 'Insumos de bebidas', unit: 'pct', quantity: 1 },
+  { name: 'Mexedor', category: 'Insumos de bebidas', unit: 'pct', quantity: 1 },
+  { name: 'Açúcar', category: 'Insumos de bebidas', unit: 'kg', quantity: 1 },
+  { name: 'Adoçante', category: 'Insumos de bebidas', unit: 'cx', quantity: 1 },
+  { name: 'Água tônica', category: 'Insumos de bebidas', unit: 'un', quantity: 4 },
+  { name: 'Leite vegetal', category: 'Insumos de bebidas', unit: 'L', quantity: 3 },
+  { name: 'Leite integral', category: 'Insumos de bebidas', unit: 'L', quantity: 36 },
+  { name: 'Pacote café grãos', category: 'Insumos de bebidas', unit: 'kg', quantity: 5 },
+  { name: 'Café grãos', category: 'Insumos de bebidas', unit: 'kg', quantity: 0 },
+  { name: 'Pacote 250g', category: 'Insumos de bebidas', unit: 'pct', quantity: 0 },
+  { name: 'Nutella', category: 'Descartáveis e complementos', unit: 'un', quantity: 1, notes: 'Pote' },
+  { name: 'Pistache', category: 'Descartáveis e complementos', unit: 'kg', quantity: 0 },
+  { name: 'Chantilly', category: 'Descartáveis e complementos', unit: 'un', quantity: 4 },
+  { name: 'Adesivos cápsula de gás', category: 'Descartáveis e complementos', unit: 'un', quantity: 10 },
+  { name: 'Álcool', category: 'Descartáveis e complementos', unit: 'L', quantity: 1 },
+  { name: 'Cardápio', category: 'Descartáveis e complementos', unit: 'un', quantity: 2 },
+  { name: 'Stencil', category: 'Descartáveis e complementos', unit: 'un', quantity: 0 },
+  { name: 'Chocolate para polvilhar', category: 'Descartáveis e complementos', unit: 'kg', quantity: 0 },
+  { name: 'Saco de lixo', category: 'Descartáveis e complementos', unit: 'pct', quantity: 1 },
+  { name: 'Petit full', category: 'Descartáveis e complementos', unit: 'un', quantity: 0 },
+  { name: 'Vasilha pet full + pegador', category: 'Descartáveis e complementos', unit: 'un', quantity: 1 },
+  { name: 'Copos 100ml', category: 'Descartáveis e complementos', unit: 'un', quantity: 0 },
+  { name: 'Copos papel 180ml', category: 'Descartáveis e complementos', unit: 'un', quantity: 90 },
+  { name: 'Copos acrílico 200ml', category: 'Descartáveis e complementos', unit: 'un', quantity: 100 },
+  { name: 'Taça de acrílico', category: 'Descartáveis e complementos', unit: 'un', quantity: 0 },
+  { name: 'Saco de gelo', category: 'Descartáveis e complementos', unit: 'kg', quantity: 300 }
+];
+
+const INVENTORY_CATEGORY_ORDER = [
+  'Equipamentos',
+  'Insumos de bebidas',
+  'Descartáveis e complementos'
+];
+
 // Expose needed functions globally for inline HTML handlers
 window.navigate         = navigate;
 window.openItemModal    = openItemModal;
@@ -61,6 +138,7 @@ window.deleteEvent      = deleteEvent;
 window.viewEventDetail  = viewEventDetail;
 window.closeEventItems  = closeEventItems;
 window.generateEventLink= generateEventLink;
+window.generateCollaboratorLink = generateCollaboratorLink;
 window.addEventItemRow  = addEventItemRow;
 window.removeEventItemRow = removeEventItemRow;
 window.toggleEventSelection = toggleEventSelection;
@@ -258,7 +336,31 @@ async function loadAllData() {
 async function loadItems() {
   const snap = await getDocs(query(collection(db, 'items'), orderBy('name')));
   items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  await ensureDefaultInventoryItems();
   updateCategoryFilters();
+}
+
+async function ensureDefaultInventoryItems() {
+  const existingKeys = new Set(items.map(i => inventoryKey(i.name, i.category)));
+  const missingItems = DEFAULT_INVENTORY_ITEMS.filter(i => !existingKeys.has(inventoryKey(i.name, i.category)));
+
+  if (!missingItems.length) return;
+
+  await Promise.all(missingItems.map(i => addDoc(collection(db, 'items'), {
+    name: i.name,
+    category: i.category,
+    unit: i.unit,
+    quantity: i.quantity,
+    minStock: 0,
+    lastPrice: null,
+    notes: i.notes || '',
+    priceHistory: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  })));
+
+  const snap = await getDocs(query(collection(db, 'items'), orderBy('name')));
+  items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 
 async function loadMovements() {
@@ -273,7 +375,7 @@ async function loadEvents() {
 
 // ── Alert System ───────────────────────────────────────────
 function updateAlerts() {
-  const criticals = items.filter(i => i.quantity <= i.minStock);
+  const criticals = items.filter(isCriticalStock);
   const badge = document.getElementById('alert-badge');
   const mobileDot = document.getElementById('mobile-alert-dot');
   const banner = document.getElementById('alert-banner');
@@ -317,7 +419,7 @@ function renderDashboard() {
   // Stats
   document.getElementById('stat-total-items').textContent = items.length;
 
-  const criticals = items.filter(i => i.quantity <= i.minStock);
+  const criticals = items.filter(isCriticalStock);
   document.getElementById('stat-alerts').textContent = criticals.length;
 
   const totalValue = items.reduce((sum, i) => sum + (i.quantity * (i.lastPrice || 0)), 0);
@@ -387,7 +489,7 @@ function renderInventory() {
       i.name.toLowerCase().includes(search) ||
       (i.category||'').toLowerCase().includes(search);
     const matchCat = !catFilter || i.category === catFilter;
-    const isCritical = i.quantity <= i.minStock;
+    const isCritical = isCriticalStock(i);
     const matchAlert = !alertFil ||
       (alertFil === 'critical' && isCritical) ||
       (alertFil === 'ok' && !isCritical);
@@ -400,40 +502,56 @@ function renderInventory() {
     return;
   }
 
-  tbody.innerHTML = filtered.map(i => {
-    const isCritical = i.quantity <= i.minStock;
-    const ph = i.priceHistory || [];
-    const prices = ph.map(p => p.price).filter(Boolean);
-    const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
-    const bestPrice = prices.length ? Math.min(...prices) : null;
+  const grouped = groupInventoryByCategory(filtered);
 
-    return `<tr>
-      <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
-      <td>${esc(i.category||'—')}</td>
-      <td>${esc(i.unit)}</td>
-      <td style="font-weight:600;">${formatNum(i.quantity)}</td>
-      <td>${formatNum(i.minStock)}</td>
-      <td>${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}</td>
-      <td>${avgPrice  != null ? formatCurrency(avgPrice)  : '—'}</td>
-      <td>${bestPrice != null ? formatCurrency(bestPrice) : '—'}</td>
-      <td><span class="badge ${isCritical?'badge-critical':'badge-ok'}">${isCritical?'Crítico':'Normal'}</span></td>
-      <td>
-        <div class="actions-cell">
-          <button class="icon-btn" onclick="viewPriceHistory('${i.id}')" title="Histórico de preços">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          </button>
-          <button class="icon-btn" onclick="openMovementModal('${i.id}')" title="Registrar movimentação">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
-          </button>
-          <button class="icon-btn" onclick="editItem('${i.id}')" title="Editar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          </button>
-          <button class="icon-btn danger" onclick="deleteItem('${i.id}')" title="Excluir">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-          </button>
-        </div>
-      </td>
-    </tr>`;
+  tbody.innerHTML = grouped.map(group => {
+    const rows = group.items.map(i => {
+      const isCritical = isCriticalStock(i);
+      const ph = i.priceHistory || [];
+      const prices = ph.map(p => p.price).filter(Boolean);
+      const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
+      const bestPrice = prices.length ? Math.min(...prices) : null;
+
+      return `<tr>
+        <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
+        <td>${esc(i.category||'—')}</td>
+        <td>${esc(i.unit)}</td>
+        <td style="font-weight:600;">${formatNum(i.quantity)}</td>
+        <td>${formatNum(i.minStock)}</td>
+        <td>${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}</td>
+        <td>${avgPrice  != null ? formatCurrency(avgPrice)  : '—'}</td>
+        <td>${bestPrice != null ? formatCurrency(bestPrice) : '—'}</td>
+        <td><span class="badge ${isCritical?'badge-critical':'badge-ok'}">${isCritical?'Crítico':'Normal'}</span></td>
+        <td>
+          <div class="actions-cell">
+            <button class="icon-btn" onclick="viewPriceHistory('${i.id}')" title="Histórico de preços">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </button>
+            <button class="icon-btn" onclick="openMovementModal('${i.id}')" title="Registrar movimentação">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
+            </button>
+            <button class="icon-btn" onclick="editItem('${i.id}')" title="Editar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            </button>
+            <button class="icon-btn danger" onclick="deleteItem('${i.id}')" title="Excluir">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            </button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+
+    return `
+      <tr class="inventory-group-row">
+        <td colspan="10">
+          <div class="inventory-group-title">
+            <span>${esc(group.category)}</span>
+            <small>${group.items.length} ${group.items.length === 1 ? 'item' : 'itens'}</small>
+          </div>
+        </td>
+      </tr>
+      ${rows}
+    `;
   }).join('');
 }
 
@@ -1439,7 +1557,7 @@ function exportCSV() {
     const prices = (i.priceHistory||[]).map(p=>p.price).filter(Boolean);
     const avg = prices.length ? (prices.reduce((a,b)=>a+b,0)/prices.length).toFixed(2) : '';
     const best = prices.length ? Math.min(...prices).toFixed(2) : '';
-    rows.push([i.name, i.category||'', i.unit, i.quantity, i.minStock, i.lastPrice||'', avg, best, i.quantity<=i.minStock?'Crítico':'Normal']);
+    rows.push([i.name, i.category||'', i.unit, i.quantity, i.minStock, i.lastPrice||'', avg, best, isCriticalStock(i)?'Crítico':'Normal']);
   });
   const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
   const blob = new Blob(['\uFEFF'+csv], { type:'text/csv;charset=utf-8;' });
@@ -1480,6 +1598,41 @@ function toast(msg, type = 'info') {
 }
 
 // ── Utilities ──────────────────────────────────────────────
+function inventoryKey(name, category) {
+  return `${name || ''}::${category || ''}`.trim().toLowerCase();
+}
+
+function isCriticalStock(item) {
+  const minStock = Number(item.minStock || 0);
+  return minStock > 0 && Number(item.quantity || 0) <= minStock;
+}
+
+function groupInventoryByCategory(list) {
+  const groups = new Map();
+
+  list.forEach(item => {
+    const category = item.category || 'Sem categoria';
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(item);
+  });
+
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      const orderA = INVENTORY_CATEGORY_ORDER.indexOf(a);
+      const orderB = INVENTORY_CATEGORY_ORDER.indexOf(b);
+      if (orderA !== -1 || orderB !== -1) {
+        if (orderA === -1) return 1;
+        if (orderB === -1) return -1;
+        return orderA - orderB;
+      }
+      return a.localeCompare(b, 'pt-BR');
+    })
+    .map(([category, groupItems]) => ({
+      category,
+      items: groupItems.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    }));
+}
+
 function esc(str) {
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
