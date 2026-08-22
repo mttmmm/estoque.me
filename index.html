@@ -31,7 +31,7 @@
       <h1 class="logo-text">ESTOQUE-ME</h1>
       <p class="logo-sub">Sistema de Estoque para Eventos</p>
     </div>
-    <form id="login-form" class="login-form" autocomplete="off">
+    <form id="login-form" class="login-form" autocomplete="off" onsubmit="event.preventDefault();">
       <div class="form-group">
         <label for="login-email">E-mail</label>
         <input type="email" id="login-email" placeholder="seu@email.com" required autocomplete="username" />
@@ -763,6 +763,30 @@
 <div id="toast" class="toast" style="display:none;"></div>
 
 <!-- SCRIPTS -->
+<!-- Global error handler: mostra qualquer erro de JS na tela de login,
+     em vez de deixar a interface morrer silenciosamente. -->
+<script>
+  (function () {
+    function showFatal(msg) {
+      var el = document.getElementById('login-error');
+      if (!el) return;
+      el.textContent = 'Erro ao carregar o sistema: ' + msg;
+      el.style.display = 'block';
+    }
+    window.addEventListener('error', function (e) {
+      // Ignora erros de recursos (404 de favicon, etc.)
+      if (e && e.filename && /\.map$/.test(e.filename)) return;
+      var msg = (e && e.message) ? e.message : 'Erro desconhecido';
+      showFatal(msg);
+      console.error('[estoque-me] erro:', e.error || e.message);
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var reason = (e && e.reason && (e.reason.message || e.reason.code)) || 'Promise rejeitada';
+      showFatal(String(reason));
+      console.error('[estoque-me] promise rejeitada:', e.reason);
+    });
+  })();
+</script>
 <script type="module" src="app.js"></script>
 
 </body>

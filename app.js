@@ -34,6 +34,20 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
 
+// Diagnóstico: confirma no console que o módulo foi carregado
+console.log('[estoque-me] módulo carregado, listeners serão registrados…');
+
+// Helper: registra listener com segurança (ignora se elemento não existe)
+function safeOn(id, event, handler) {
+  const el = document.getElementById(id);
+  if (!el) {
+    console.warn(`[estoque-me] elemento #${id} não encontrado, listener ignorado.`);
+    return null;
+  }
+  el.addEventListener(event, handler);
+  return el;
+}
+
 // ── Global State ───────────────────────────────────────────
 let currentPage  = 'dashboard';
 let chartType    = 'bar';
@@ -228,7 +242,7 @@ async function showApp(user) {
 }
 
 // LOGIN FORM
-document.getElementById('login-form').addEventListener('submit', async e => {
+safeOn('login-form', 'submit', async e => {
   e.preventDefault();
   const btn = document.getElementById('login-btn');
   const spinner = btn.querySelector('.btn-spinner');
@@ -263,30 +277,34 @@ document.getElementById('login-form').addEventListener('submit', async e => {
 });
 
 // LOGOUT
-document.getElementById('logout-btn').addEventListener('click', async () => {
+safeOn('logout-btn', 'click', async () => {
   await signOut(auth);
 });
 
 // Toggle password visibility
-document.getElementById('toggle-pw').addEventListener('click', () => {
+safeOn('toggle-pw', 'click', () => {
   const inp = document.getElementById('login-password');
+  if (!inp) return;
   inp.type = inp.type === 'password' ? 'text' : 'password';
 });
 
 // ── Mobile sidebar ─────────────────────────────────────────
-document.getElementById('hamburger-btn').addEventListener('click', () => {
+safeOn('hamburger-btn', 'click', () => {
   const sidebar  = document.getElementById('sidebar');
   const overlay  = document.getElementById('sidebar-overlay');
   const hamburger= document.getElementById('hamburger-btn');
-  sidebar.classList.toggle('open');
-  overlay.classList.toggle('open');
-  hamburger.classList.toggle('open');
+  if (sidebar)   sidebar.classList.toggle('open');
+  if (overlay)   overlay.classList.toggle('open');
+  if (hamburger) hamburger.classList.toggle('open');
 });
 
-document.getElementById('sidebar-overlay').addEventListener('click', () => {
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('sidebar-overlay').classList.remove('open');
-  document.getElementById('hamburger-btn').classList.remove('open');
+safeOn('sidebar-overlay', 'click', () => {
+  const sidebar  = document.getElementById('sidebar');
+  const overlay  = document.getElementById('sidebar-overlay');
+  const hamburger= document.getElementById('hamburger-btn');
+  if (sidebar)   sidebar.classList.remove('open');
+  if (overlay)   overlay.classList.remove('open');
+  if (hamburger) hamburger.classList.remove('open');
 });
 
 // ── Navigation ─────────────────────────────────────────────
