@@ -137,40 +137,63 @@ const INVENTORY_CATEGORY_ORDER = [
   'Descartáveis e complementos'
 ];
 
-// Expose needed functions globally for inline HTML handlers
-window.navigate         = navigate;
-window.openItemModal    = openItemModal;
-window.closeModal       = closeModal;
-window.saveItem         = saveItem;
-window.editItem         = editItem;
-window.deleteItem       = deleteItem;
-window.viewPriceHistory = viewPriceHistory;
-window.openEventModal   = openEventModal;
-window.saveEvent        = saveEvent;
-window.editEvent        = editEvent;
-window.deleteEvent      = deleteEvent;
-window.viewEventDetail  = viewEventDetail;
-window.closeEventItems  = closeEventItems;
-window.generateEventLink= generateEventLink;
-window.generateCollaboratorLink = generateCollaboratorLink;
-window.addEventItemRow  = addEventItemRow;
-window.removeEventItemRow = removeEventItemRow;
-window.toggleEventSelection = toggleEventSelection;
-window.toggleSelectAllEvents = toggleSelectAllEvents;
-window.openBatchCloseModal  = openBatchCloseModal;
-window.confirmBatchClose    = confirmBatchClose;
-window.updateBatchRetQty    = updateBatchRetQty;
-window.openMovementModal = openMovementModal;
-window.saveMovement     = saveMovement;
-window.deleteMovement   = deleteMovement;
-window.renderInventory  = renderInventory;
-window.renderEvents     = renderEvents;
-window.renderMovements  = renderMovements;
-window.renderFinancial  = renderFinancial;
-window.renderCharts     = renderCharts;
-window.setChartType     = setChartType;
-window.exportCSV        = exportCSV;
-window.toggleTheme      = toggleTheme;
+// Expose needed functions globally for inline HTML handlers.
+// Usa expose() em vez de atribuição direta para que uma função ausente
+// NÃO impeça o módulo inteiro de inicializar (foi exatamente o que quebrou
+// o login na última release — um nome de função sem implementação fazia
+// o módulo abortar antes do listener de submit ser registrado).
+function expose(name) {
+  const fn = typeof window !== 'undefined' ? null : null; // placeholder p/ lint
+  const value = (function (n) {
+    switch (n) {
+      case 'navigate':                  return typeof navigate                  === 'function' ? navigate                  : undefined;
+      case 'openItemModal':             return typeof openItemModal             === 'function' ? openItemModal             : undefined;
+      case 'closeModal':                return typeof closeModal                === 'function' ? closeModal                : undefined;
+      case 'saveItem':                  return typeof saveItem                  === 'function' ? saveItem                  : undefined;
+      case 'editItem':                  return typeof editItem                  === 'function' ? editItem                  : undefined;
+      case 'deleteItem':                return typeof deleteItem                === 'function' ? deleteItem                : undefined;
+      case 'viewPriceHistory':          return typeof viewPriceHistory          === 'function' ? viewPriceHistory          : undefined;
+      case 'openEventModal':            return typeof openEventModal            === 'function' ? openEventModal            : undefined;
+      case 'saveEvent':                 return typeof saveEvent                 === 'function' ? saveEvent                 : undefined;
+      case 'editEvent':                 return typeof editEvent                 === 'function' ? editEvent                 : undefined;
+      case 'deleteEvent':               return typeof deleteEvent               === 'function' ? deleteEvent               : undefined;
+      case 'viewEventDetail':           return typeof viewEventDetail           === 'function' ? viewEventDetail           : undefined;
+      case 'closeEventItems':           return typeof closeEventItems           === 'function' ? closeEventItems           : undefined;
+      case 'generateEventLink':         return typeof generateEventLink         === 'function' ? generateEventLink         : undefined;
+      case 'generateCollaboratorLink':  return typeof generateCollaboratorLink  === 'function' ? generateCollaboratorLink  : undefined;
+      case 'addEventItemRow':           return typeof addEventItemRow           === 'function' ? addEventItemRow           : undefined;
+      case 'removeEventItemRow':        return typeof removeEventItemRow        === 'function' ? removeEventItemRow        : undefined;
+      case 'toggleEventSelection':      return typeof toggleEventSelection      === 'function' ? toggleEventSelection      : undefined;
+      case 'toggleSelectAllEvents':     return typeof toggleSelectAllEvents     === 'function' ? toggleSelectAllEvents     : undefined;
+      case 'openBatchCloseModal':       return typeof openBatchCloseModal       === 'function' ? openBatchCloseModal       : undefined;
+      case 'confirmBatchClose':         return typeof confirmBatchClose         === 'function' ? confirmBatchClose         : undefined;
+      case 'updateBatchRetQty':         return typeof updateBatchRetQty         === 'function' ? updateBatchRetQty         : undefined;
+      case 'openMovementModal':         return typeof openMovementModal         === 'function' ? openMovementModal         : undefined;
+      case 'saveMovement':              return typeof saveMovement              === 'function' ? saveMovement              : undefined;
+      case 'deleteMovement':            return typeof deleteMovement            === 'function' ? deleteMovement            : undefined;
+      case 'renderInventory':           return typeof renderInventory           === 'function' ? renderInventory           : undefined;
+      case 'renderEvents':              return typeof renderEvents              === 'function' ? renderEvents              : undefined;
+      case 'renderMovements':           return typeof renderMovements           === 'function' ? renderMovements           : undefined;
+      case 'renderFinancial':           return typeof renderFinancial           === 'function' ? renderFinancial           : undefined;
+      case 'renderCharts':              return typeof renderCharts              === 'function' ? renderCharts              : undefined;
+      case 'setChartType':              return typeof setChartType              === 'function' ? setChartType              : undefined;
+      case 'exportCSV':                 return typeof exportCSV                 === 'function' ? exportCSV                 : undefined;
+      case 'toggleTheme':               return typeof toggleTheme               === 'function' ? toggleTheme               : undefined;
+      default: return undefined;
+    }
+  })(name);
+  if (typeof value === 'function') window[name] = value;
+  else console.warn(`[estoque-me] função global "${name}" não foi encontrada, ignorada.`);
+}
+[
+  'navigate','openItemModal','closeModal','saveItem','editItem','deleteItem',
+  'viewPriceHistory','openEventModal','saveEvent','editEvent','deleteEvent',
+  'viewEventDetail','closeEventItems','generateEventLink','generateCollaboratorLink',
+  'addEventItemRow','removeEventItemRow','toggleEventSelection','toggleSelectAllEvents',
+  'openBatchCloseModal','confirmBatchClose','updateBatchRetQty',
+  'openMovementModal','saveMovement','deleteMovement','renderInventory','renderEvents',
+  'renderMovements','renderFinancial','renderCharts','setChartType','exportCSV','toggleTheme'
+].forEach(expose);
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
 let currentTheme = localStorage.getItem('estoque-me-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -1097,10 +1120,10 @@ async function confirmBatchClose() {
 async function generateEventLink(id) {
   const ev = events.find(e => e.id === id);
   if (!ev) return;
-  
+
   // Inclui .html para compatibilidade perfeita no Vercel e hospedagens estáticas
   const url = `${window.location.origin}/event-public.html?id=${ev.id}`;
-  
+
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url).then(() => {
       toast('Link do evento copiado com sucesso!', 'success');
@@ -1109,6 +1132,35 @@ async function generateEventLink(id) {
     });
   } else {
     prompt('Copie o link do evento abaixo:', url);
+  }
+}
+
+// Gera e copia o link dedicado para o colaborador (responsável) declarar
+// o retorno dos itens. Reaproveita a mesma página pública, mas usa o token
+// do colaborador quando ele está definido no evento.
+async function generateCollaboratorLink(id) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+
+  // Se o evento tiver um token específico do colaborador, usa ele; senão,
+  // gera o link padrão da página pública com o id do evento.
+  const token = ev.collaboratorToken || ev.publicToken || ev.token || '';
+  const url = token
+    ? `${window.location.origin}/event-public.html?token=${encodeURIComponent(token)}`
+    : `${window.location.origin}/event-public.html?id=${ev.id}`;
+
+  const message = token
+    ? 'Link do colaborador copiado com sucesso!'
+    : 'Link do evento copiado com sucesso (sem token de colaborador definido).';
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      toast(message, 'success');
+    }).catch(() => {
+      prompt('Copie o link para o colaborador abaixo:', url);
+    });
+  } else {
+    prompt('Copie o link para o colaborador abaixo:', url);
   }
 }
 
