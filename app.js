@@ -222,15 +222,15 @@ function updateThemeIcons() {
   const sunSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
   const moonSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>`;
 
+  const navThemeIcon = document.getElementById('nav-theme-icon');
+  const navThemeText = document.getElementById('nav-theme-text');
+  if (navThemeIcon) navThemeIcon.innerHTML = isDark ? sunSvg : moonSvg;
+  if (navThemeText) navThemeText.textContent = isDark ? 'Modo Claro' : 'Modo Escuro';
+
   const btn1 = document.getElementById('theme-toggle-btn');
   const btn2 = document.getElementById('theme-toggle-mobile-btn');
   if (btn1) btn1.innerHTML = isDark ? sunSvg : moonSvg;
   if (btn2) btn2.innerHTML = isDark ? sunSvg : moonSvg;
-
-  const floatIcon  = document.getElementById('theme-floating-icon');
-  const floatLabel = document.getElementById('theme-toggle-label');
-  if (floatIcon) floatIcon.textContent = isDark ? '☀️' : '🌙';
-  if (floatLabel) floatLabel.textContent = isDark ? 'Modo Claro' : 'Modo Escuro';
 }
 
 // Inicializa o tema ao carregar a página
