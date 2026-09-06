@@ -288,6 +288,8 @@ let currentTheme = localStorage.getItem('estoque-me-theme') || (window.matchMedi
 
 function applyTheme(theme) {
   currentTheme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  document.body.setAttribute('data-theme', theme);
   if (theme === 'dark') {
     document.documentElement.classList.add('dark-theme');
     document.body.classList.add('dark-theme');
@@ -941,7 +943,6 @@ async function showApp(user) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
 
-
   // Garantir que a role e permissões estão atualizadas, buscando PRIMEIRO na organização (fonte da verdade)
   try {
     const normEmail = (user.email || '').toLowerCase().trim();
@@ -970,7 +971,9 @@ async function showApp(user) {
       localStorage.setItem('userRole', role);
       localStorage.setItem('userPermissions', JSON.stringify(perms));
       // Save org id for multi-tenant data isolation
-      if (memberData.organizationId) localStorage.setItem('currentOrgId', memberData.organizationId);
+      if (memberData.organizationId) {
+        localStorage.setItem('currentOrgId', memberData.organizationId);
+      }
 
       // Sincronizar doc do usuário na coleção usuarios
       try {
@@ -1009,10 +1012,43 @@ async function showApp(user) {
         localStorage.setItem('userPermissions', JSON.stringify(['events']));
       }
     }
+
+    // ── Fallback: se currentOrgId ainda está nulo, buscar na coleção organizations ──
+    if (!localStorage.getItem('currentOrgId')) {
+      try {
+        // Procurar org onde o usuário é owner
+        let orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
+        if (orgSnap.empty) {
+          orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerEmail', '==', normEmail)));
+        }
+        if (!orgSnap.empty) {
+          const orgId = orgSnap.docs[0].id;
+          localStorage.setItem('currentOrgId', orgId);
+          console.log('[estoque-me] organizationId resolvido via organizations:', orgId);
+
+          // Patch de volta no organization_members e usuarios para próximos logins
+          if (memberDocId) {
+            try { await updateDoc(doc(db, 'organization_members', memberDocId), { organizationId: orgId, updatedAt: serverTimestamp() }); } catch(_) {}
+          }
+          try { await updateDoc(doc(db, 'usuarios', user.uid), { organizationId: orgId, updatedAt: serverTimestamp() }); } catch(_) {}
+        } else {
+          // Último fallback: usar uid como org id (admin solo sem org cadastrada)
+          localStorage.setItem('currentOrgId', user.uid);
+          console.warn('[estoque-me] Nenhuma org encontrada, usando uid como orgId temporário:', user.uid);
+        }
+      } catch (fallbackErr) {
+        console.warn('[estoque-me] Fallback de organizationId falhou:', fallbackErr);
+        localStorage.setItem('currentOrgId', user.uid);
+      }
+    }
+
   } catch (err) {
     console.warn('[estoque-me] Erro ao carregar perfil do usuário:', err);
     localStorage.setItem('userRole', 'colaborador');
     localStorage.setItem('userPermissions', JSON.stringify(['events']));
+    if (!localStorage.getItem('currentOrgId')) {
+      localStorage.setItem('currentOrgId', user.uid);
+    }
   }
 
   const isAdm = localStorage.getItem('userRole') === 'admin';
@@ -1155,7 +1191,7 @@ function navigate(page) {
 }
 
 // Nav item clicks
-document.querySelectorAll('.nav-item').forEach(el => {
+document.querySelectorAll('.nav-item[data-page]').forEach(el => {
   el.addEventListener('click', e => {
     e.preventDefault();
     navigate(el.dataset.page);
