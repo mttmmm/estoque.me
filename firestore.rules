@@ -1,0 +1,72 @@
+﻿rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────
+
+    function isLoggedIn() {
+      return request.auth != null;
+    }
+
+    function isOwnUserDoc(userId) {
+      return isLoggedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isLoggedIn()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Verifica se o usuário logado pertence à organização
+    function belongsToOrg(orgId) {
+      return isLoggedIn()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.organizationId == orgId;
+    }
+
+    // ── Usuários ───────────────────────────────────────────────
+
+    match /usuarios/{userId} {
+      allow read: if isLoggedIn();
+      allow create: if isOwnUserDoc(userId);
+      allow update: if isOwnUserDoc(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ── Organizações (metadados) ───────────────────────────────
+
+    match /organizations/{orgId} {
+      allow read: if isLoggedIn();
+      allow create: if isLoggedIn();
+      allow update, delete: if belongsToOrg(orgId);
+
+      // ── Subcoleções isoladas por organização (multi-tenant) ──
+
+      match /items/{doc} {
+        allow read, write: if belongsToOrg(orgId);
+      }
+
+      match /events/{doc} {
+        allow read, write: if belongsToOrg(orgId);
+      }
+
+      match /movements/{doc} {
+        allow read, write: if belongsToOrg(orgId);
+      }
+
+      match /assets/{doc} {
+        allow read, write: if belongsToOrg(orgId);
+      }
+    }
+
+    // ── Membros da organização ─────────────────────────────────
+
+    match /organization_members/{doc} {
+      allow read: if isLoggedIn();
+      allow create: if isLoggedIn();
+      allow update, delete: if isAdmin();
+    }
+  }
+}

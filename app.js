@@ -7,7 +7,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
   signOut,
+  deleteUser,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
@@ -34,6 +37,18 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
 
+// Multi-Tenant Helpers - Each org has isolated subcollections under /organizations/{orgId}/...
+function orgCol(path) {
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) throw new Error('[estoque-me] Nenhuma organizacao ativa. Faca login novamente.');
+  return collection(db, 'organizations', orgId, path);
+}
+function orgDoc(path, id) {
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) throw new Error('[estoque-me] Nenhuma organizacao ativa. Faca login novamente.');
+  return doc(db, 'organizations', orgId, path, id);
+}
+
 // Diagnóstico: confirma no console que o módulo foi carregado
 console.log('[estoque-me] módulo carregado, listeners serão registrados…');
 
@@ -58,7 +73,13 @@ let topValueChart = null;
 let items     = [];
 let movements = [];
 let events    = [];
+let assets    = [];
 let selectedEventIds = new Set();
+let itemIdAliases = new Map();
+let organizationMembers = [];
+let currentEventTags = [];
+let currentEventMembers = [];
+let currentEventAttachments = [];
 
 const DEFAULT_INVENTORY_ITEMS = [
   { name: 'Carrinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
@@ -163,6 +184,15 @@ function expose(name) {
       case 'generateCollaboratorLink':  return typeof generateCollaboratorLink  === 'function' ? generateCollaboratorLink  : undefined;
       case 'addEventItemRow':           return typeof addEventItemRow           === 'function' ? addEventItemRow           : undefined;
       case 'removeEventItemRow':        return typeof removeEventItemRow        === 'function' ? removeEventItemRow        : undefined;
+      case 'onEventItemProductChange':  return typeof onEventItemProductChange  === 'function' ? onEventItemProductChange  : undefined;
+      case 'updateEventItemCalc':       return typeof updateEventItemCalc       === 'function' ? updateEventItemCalc       : undefined;
+      case 'updateDetailConsumed':      return typeof updateDetailConsumed      === 'function' ? updateDetailConsumed      : undefined;
+      case 'closeEventItemsFromDetail': return typeof closeEventItemsFromDetail === 'function' ? closeEventItemsFromDetail : undefined;
+      case 'renderEquipamentos':        return typeof renderEquipamentos        === 'function' ? renderEquipamentos        : undefined;
+      case 'toggleEquipCard':           return typeof toggleEquipCard           === 'function' ? toggleEquipCard           : undefined;
+      case 'checkAllEquipment':         return typeof checkAllEquipment         === 'function' ? checkAllEquipment         : undefined;
+      case 'setEquipFilter':            return typeof setEquipFilter            === 'function' ? setEquipFilter            : undefined;
+      case 'clearEquipmentChecklist':   return typeof clearEquipmentChecklist   === 'function' ? clearEquipmentChecklist   : undefined;
       case 'toggleEventSelection':      return typeof toggleEventSelection      === 'function' ? toggleEventSelection      : undefined;
       case 'toggleSelectAllEvents':     return typeof toggleSelectAllEvents     === 'function' ? toggleSelectAllEvents     : undefined;
       case 'openBatchCloseModal':       return typeof openBatchCloseModal       === 'function' ? openBatchCloseModal       : undefined;
@@ -170,8 +200,17 @@ function expose(name) {
       case 'updateBatchRetQty':         return typeof updateBatchRetQty         === 'function' ? updateBatchRetQty         : undefined;
       case 'openMovementModal':         return typeof openMovementModal         === 'function' ? openMovementModal         : undefined;
       case 'saveMovement':              return typeof saveMovement              === 'function' ? saveMovement              : undefined;
+      case 'updateMovementCostPreview': return typeof updateMovementCostPreview === 'function' ? updateMovementCostPreview : undefined;
       case 'deleteMovement':            return typeof deleteMovement            === 'function' ? deleteMovement            : undefined;
       case 'renderInventory':           return typeof renderInventory           === 'function' ? renderInventory           : undefined;
+      case 'openAssetModal':            return typeof openAssetModal            === 'function' ? openAssetModal            : undefined;
+      case 'saveAsset':                 return typeof saveAsset                 === 'function' ? saveAsset                 : undefined;
+      case 'openAssetAssignModal':      return typeof openAssetAssignModal      === 'function' ? openAssetAssignModal      : undefined;
+      case 'confirmAssetAssignment':    return typeof confirmAssetAssignment    === 'function' ? confirmAssetAssignment    : undefined;
+      case 'returnAsset':               return typeof returnAsset               === 'function' ? returnAsset               : undefined;
+      case 'deleteAsset':               return typeof deleteAsset               === 'function' ? deleteAsset               : undefined;
+      case 'onAssetStatusChange':       return typeof onAssetStatusChange       === 'function' ? onAssetStatusChange       : undefined;
+      case 'onAssetEventChange':        return typeof onAssetEventChange        === 'function' ? onAssetEventChange        : undefined;
       case 'renderEvents':              return typeof renderEvents              === 'function' ? renderEvents              : undefined;
       case 'renderMovements':           return typeof renderMovements           === 'function' ? renderMovements           : undefined;
       case 'renderFinancial':           return typeof renderFinancial           === 'function' ? renderFinancial           : undefined;
@@ -179,6 +218,43 @@ function expose(name) {
       case 'setChartType':              return typeof setChartType              === 'function' ? setChartType              : undefined;
       case 'exportCSV':                 return typeof exportCSV                 === 'function' ? exportCSV                 : undefined;
       case 'toggleTheme':               return typeof toggleTheme               === 'function' ? toggleTheme               : undefined;
+      case 'showAuthView':              return typeof showAuthView              === 'function' ? showAuthView              : undefined;
+      case 'registerCollaborator':      return typeof registerCollaborator      === 'function' ? registerCollaborator      : undefined;
+      case 'registerOrganization':      return typeof registerOrganization      === 'function' ? registerOrganization      : undefined;
+      // Trello & Organização
+      case 'toggleTagPickerPopover':     return typeof toggleTagPickerPopover     === 'function' ? toggleTagPickerPopover     : undefined;
+      case 'closeTagPickerPopover':      return typeof closeTagPickerPopover      === 'function' ? closeTagPickerPopover      : undefined;
+      case 'selectTagColor':             return typeof selectTagColor             === 'function' ? selectTagColor             : undefined;
+      case 'addCustomTagFromPicker':     return typeof addCustomTagFromPicker     === 'function' ? addCustomTagFromPicker     : undefined;
+      case 'quickAddTag':                return typeof quickAddTag                === 'function' ? quickAddTag                : undefined;
+      case 'removeEventFormTag':         return typeof removeEventFormTag         === 'function' ? removeEventFormTag         : undefined;
+      case 'toggleMemberPickerPopover':  return typeof toggleMemberPickerPopover  === 'function' ? toggleMemberPickerPopover  : undefined;
+      case 'closeMemberPickerPopover':   return typeof closeMemberPickerPopover   === 'function' ? closeMemberPickerPopover   : undefined;
+      case 'toggleEventMemberAssignment':return typeof toggleEventMemberAssignment=== 'function' ? toggleEventMemberAssignment: undefined;
+      case 'removeEventFormMember':      return typeof removeEventFormMember      === 'function' ? removeEventFormMember      : undefined;
+      case 'onEventLocationInput':       return typeof onEventLocationInput       === 'function' ? onEventLocationInput       : undefined;
+      case 'handleEventFileUpload':      return typeof handleEventFileUpload      === 'function' ? handleEventFileUpload      : undefined;
+      case 'setCoverAttachment':         return typeof setCoverAttachment         === 'function' ? setCoverAttachment         : undefined;
+      case 'removeEventAttachment':      return typeof removeEventAttachment      === 'function' ? removeEventAttachment      : undefined;
+      case 'removeEventCover':           return typeof removeEventCover           === 'function' ? removeEventCover           : undefined;
+      case 'renderOrganizationMembers':  return typeof renderOrganizationMembers  === 'function' ? renderOrganizationMembers  : undefined;
+      case 'openMemberModal':            return typeof openMemberModal            === 'function' ? openMemberModal            : undefined;
+      case 'editMemberPermissions':      return typeof editMemberPermissions      === 'function' ? editMemberPermissions      : undefined;
+      case 'onMemberRolePresetChange':   return typeof onMemberRolePresetChange   === 'function' ? onMemberRolePresetChange   : undefined;
+      case 'saveMember':                 return typeof saveMember                 === 'function' ? saveMember                 : undefined;
+      case 'deleteMember':               return typeof deleteMember               === 'function' ? deleteMember               : undefined;
+      case 'copyOrganizationInviteLink': return typeof copyOrganizationInviteLink === 'function' ? copyOrganizationInviteLink : undefined;
+      case 'copyMemberInvite':           return typeof copyMemberInvite           === 'function' ? copyMemberInvite           : undefined;
+            // Excel Import & Export
+      case 'openImportExcelModal':       return typeof openImportExcelModal       === 'function' ? openImportExcelModal       : undefined;
+      case 'closeImportExcelModal':      return typeof closeImportExcelModal      === 'function' ? closeImportExcelModal      : undefined;
+      case 'handleExcelFileSelect':      return typeof handleExcelFileSelect      === 'function' ? handleExcelFileSelect      : undefined;
+      case 'toggleExcelPreviewRow':      return typeof toggleExcelPreviewRow      === 'function' ? toggleExcelPreviewRow      : undefined;
+      case 'toggleExcelPreviewSelectAll':return typeof toggleExcelPreviewSelectAll=== 'function' ? toggleExcelPreviewSelectAll: undefined;
+      case 'updateExcelPreviewQty':      return typeof updateExcelPreviewQty      === 'function' ? updateExcelPreviewQty      : undefined;
+      case 'confirmImportExcel':         return typeof confirmImportExcel         === 'function' ? confirmImportExcel         : undefined;
+      case 'exportEventsExcel':          return typeof exportEventsExcel          === 'function' ? exportEventsExcel          : undefined;
+      case 'exportSingleEventExcel':     return typeof exportSingleEventExcel     === 'function' ? exportSingleEventExcel     : undefined;
       default: return undefined;
     }
   })(name);
@@ -188,11 +264,23 @@ function expose(name) {
 [
   'navigate','openItemModal','closeModal','saveItem','editItem','deleteItem',
   'viewPriceHistory','openEventModal','saveEvent','editEvent','deleteEvent',
-  'viewEventDetail','closeEventItems','generateEventLink','generateCollaboratorLink',
-  'addEventItemRow','removeEventItemRow','toggleEventSelection','toggleSelectAllEvents',
+  'viewEventDetail','closeEventItems','closeEventItemsFromDetail','generateEventLink','generateCollaboratorLink',
+  'addEventItemRow','removeEventItemRow','onEventItemProductChange','updateEventItemCalc','updateDetailConsumed',
+  'renderEquipamentos','toggleEquipCard','checkAllEquipment','setEquipFilter','clearEquipmentChecklist',
+  'toggleEventSelection','toggleSelectAllEvents',
   'openBatchCloseModal','confirmBatchClose','updateBatchRetQty',
-  'openMovementModal','saveMovement','deleteMovement','renderInventory','renderEvents',
-  'renderMovements','renderFinancial','renderCharts','setChartType','exportCSV','toggleTheme'
+  'openMovementModal','saveMovement','updateMovementCostPreview','deleteMovement','renderInventory','renderEvents',
+  'openAssetModal','saveAsset','openAssetAssignModal','confirmAssetAssignment','returnAsset','deleteAsset',
+  'onAssetStatusChange','onAssetEventChange',
+  'renderMovements','renderFinancial','renderCharts','setChartType','exportCSV','toggleTheme',
+  'showAuthView','registerCollaborator','registerOrganization',
+  'toggleTagPickerPopover','closeTagPickerPopover','selectTagColor','addCustomTagFromPicker','quickAddTag','removeEventFormTag',
+  'toggleMemberPickerPopover','closeMemberPickerPopover','toggleEventMemberAssignment','removeEventFormMember',
+  'onEventLocationInput','handleEventFileUpload','setCoverAttachment','removeEventAttachment','removeEventCover',
+  'renderOrganizationMembers','openMemberModal','editMemberPermissions','onMemberRolePresetChange','saveMember','deleteMember','copyOrganizationInviteLink','copyMemberInvite'
+,
+  'openImportExcelModal','closeImportExcelModal','handleExcelFileSelect','toggleExcelPreviewRow',
+  'toggleExcelPreviewSelectAll','updateExcelPreviewQty','confirmImportExcel','exportEventsExcel','exportSingleEventExcel'
 ].forEach(expose);
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
@@ -246,36 +334,716 @@ onAuthStateChanged(auth, user => {
 });
 
 function showLogin() {
-  document.getElementById('login-screen').style.display = 'flex';
-  document.getElementById('app').style.display = 'none';
+  const loginScreen = document.getElementById('login-screen');
+  if (loginScreen) loginScreen.style.display = 'block';
+  const appScreen = document.getElementById('app');
+  if (appScreen) appScreen.style.display = 'none';
+
+  // Start with login menu ready, overlay closed
+  showAuthView('login');
+  const overlay = document.getElementById('lp-auth-overlay');
+  if (overlay) {
+    overlay.classList.remove('lp-panel-open');
+  }
+}
+
+// ── Landing Page Panel Controls (3 Menus Distintos) ─────────
+function openAuthPanel(view) {
+  const overlay = document.getElementById('lp-auth-overlay');
+  if (!overlay) return;
+  showAuthView(view || 'login');
+  overlay.classList.add('lp-panel-open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeAuthPanel(e) {
+  // If called from overlay click, only close if clicking the backdrop itself
+  if (e && e.target !== document.getElementById('lp-auth-overlay')) return;
+  const overlay = document.getElementById('lp-auth-overlay');
+  if (!overlay) return;
+  overlay.classList.remove('lp-panel-open');
+  document.body.style.overflow = '';
+}
+
+function toggleLpMenu() {
+  const menu = document.getElementById('lp-mobile-menu');
+  if (menu) menu.classList.toggle('lp-menu-open');
+}
+
+function closeLpMenu() {
+  const menu = document.getElementById('lp-mobile-menu');
+  if (menu) menu.classList.remove('lp-menu-open');
+}
+
+function lp_scrollHero() {
+  closeLpMenu();
+  const overlay = document.getElementById('lp-auth-overlay');
+  if (overlay) overlay.classList.remove('lp-panel-open');
+}
+
+function showAuthView(view) {
+  const validViews = ['collaborator', 'organization', 'login'];
+  const targetKey = validViews.includes(view) ? view : 'login';
+
+  const viewMap = {
+    collaborator: 'collaborator-form',
+    organization: 'organization-form',
+    login: 'login-form'
+  };
+
+  // Hide all 3 menus
+  Object.values(viewMap).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.remove('auth-view-active');
+      el.style.display = 'none';
+    }
+  });
+
+  // Display only the targeted menu
+  const targetEl = document.getElementById(viewMap[targetKey]);
+  if (targetEl) {
+    targetEl.classList.add('auth-view-active');
+    targetEl.style.display = 'flex';
+  }
+
+  // Update active tab buttons
+  document.querySelectorAll('.lp-auth-tab').forEach(tab => {
+    if (tab.getAttribute('data-tab') === targetKey) {
+      tab.classList.add('lp-auth-tab--active');
+    } else {
+      tab.classList.remove('lp-auth-tab--active');
+    }
+  });
+
+  // Clear errors
+  ['login-error', 'collab-error', 'org-error'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+}
+
+// Expose to global window
+window.openAuthPanel  = openAuthPanel;
+window.closeAuthPanel = closeAuthPanel;
+window.showAuthView   = showAuthView;
+window.toggleLpMenu   = toggleLpMenu;
+window.closeLpMenu    = closeLpMenu;
+window.lp_scrollHero  = lp_scrollHero;
+
+function initSpecularButtons() {
+  const PAD = 20;
+  const buttons = document.querySelectorAll('.lp-hero-actions .specular-button');
+  if (!buttons.length) return;
+
+  const vert = `#version 300 es
+in vec2 position;
+void main() {
+  gl_Position = vec4(position, 0.0, 1.0);
+}`;
+
+  const frag = `#version 300 es
+precision highp float;
+
+uniform vec2 uCenter;
+uniform vec2 uHalfSize;
+uniform float uRadius;
+uniform float uAngle;
+uniform float uPx;
+uniform vec3 uLineColor;
+uniform vec3 uBaseColor;
+uniform float uIntensity;
+uniform float uShineSize;
+uniform float uShineFade;
+uniform float uThickness;
+uniform float uBaseWidth;
+
+out vec4 fragColor;
+
+float sdRoundedRect(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float gaussianLine(float d, float sigma) {
+  float x = d / (sigma + 1e-6);
+  float k = mix(1.0, 1.6, smoothstep(0.0, 1.5, x));
+  return exp(-k * x * x);
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy - uCenter;
+  float d = sdRoundedRect(p, uHalfSize, uRadius);
+  vec2 L = vec2(cos(uAngle), sin(uAngle));
+  float base = (1.0 - smoothstep(0.0, uBaseWidth, abs(d))) * 0.45;
+  vec2 nEll = normalize(p / (uHalfSize * uHalfSize) + 1e-6);
+  float phi = acos(clamp(abs(dot(nEll, L)), 0.0, 1.0));
+  float rim = 1.0 - smoothstep(uShineSize - uShineFade, uShineSize + uShineFade + 1e-4, phi);
+  float line = gaussianLine(d, uThickness);
+  float edgeClamp = 1.0 - smoothstep(0.5 * uPx, 3.0 * uPx, abs(d));
+  float hi = line * rim * edgeClamp * uIntensity;
+  vec3 col = uBaseColor * base + uLineColor * hi;
+  float a = clamp(base + hi, 0.0, 1.0);
+  fragColor = vec4(col, a);
+}`;
+
+  function hexToRgb(hex) {
+    const value = String(hex || '#ffffff').replace('#', '').trim();
+    const full = value.length === 3 ? value.split('').map(c => c + c).join('') : value;
+    const n = Number.parseInt(full, 16);
+    return Number.isFinite(n)
+      ? [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+      : [1, 1, 1];
+  }
+
+  function compile(gl, type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.warn('[estoque-me] Specular shader falhou:', gl.getShaderInfoLog(shader));
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+
+  function createProgram(gl) {
+    const vertex = compile(gl, gl.VERTEX_SHADER, vert);
+    const fragment = compile(gl, gl.FRAGMENT_SHADER, frag);
+    if (!vertex || !fragment) return null;
+    const program = gl.createProgram();
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn('[estoque-me] Specular program falhou:', gl.getProgramInfoLog(program));
+      gl.deleteProgram(program);
+      return null;
+    }
+    return program;
+  }
+
+  buttons.forEach(btn => {
+    const fx = btn.querySelector('.specular-button__fx');
+    if (!fx || fx.dataset.ready === 'true') return;
+
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true });
+    if (!gl) {
+      btn.classList.add('specular-button--fallback');
+      return;
+    }
+
+    const program = createProgram(gl);
+    if (!program) return;
+
+    fx.dataset.ready = 'true';
+    fx.appendChild(canvas);
+    gl.useProgram(program);
+    gl.clearColor(0, 0, 0, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const position = gl.getAttribLocation(program, 'position');
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+    const uniforms = Object.fromEntries([
+      'uCenter', 'uHalfSize', 'uRadius', 'uAngle', 'uPx', 'uLineColor', 'uBaseColor',
+      'uIntensity', 'uShineSize', 'uShineFade', 'uThickness', 'uBaseWidth'
+    ].map(name => [name, gl.getUniformLocation(program, name)]));
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cfg = {
+      radius: 55,
+      lineColor: hexToRgb('#8f0505'),
+      baseColor: hexToRgb('#ffffff'),
+      intensity: 1.15,
+      shineSize: 25 * Math.PI / 180,
+      shineFade: 40 * Math.PI / 180,
+      thickness: 0.5,
+      speed: 0.35,
+      proximity: 240
+    };
+
+    const size = { w: 1, h: 1 };
+    const resize = () => {
+      const rect = btn.getBoundingClientRect();
+      size.w = rect.width;
+      size.h = rect.height;
+      canvas.width = Math.max(1, Math.round((rect.width + PAD * 2) * dpr));
+      canvas.height = Math.max(1, Math.round((rect.height + PAD * 2) * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(uniforms.uCenter, (PAD + rect.width / 2) * dpr, (PAD + rect.height / 2) * dpr);
+      gl.uniform2f(uniforms.uHalfSize, (rect.width / 2) * dpr, (rect.height / 2) * dpr);
+      gl.uniform1f(uniforms.uRadius, Math.min(cfg.radius, Math.min(rect.width, rect.height) / 2) * dpr);
+      gl.uniform1f(uniforms.uPx, dpr);
+      gl.uniform1f(uniforms.uBaseWidth, dpr);
+    };
+
+    let pointerAngle = null;
+    let proximityT = 0;
+    const onPointerMove = e => {
+      const rect = btn.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = Math.max(rect.left - e.clientX, 0, e.clientX - rect.right);
+      const dy = Math.max(rect.top - e.clientY, 0, e.clientY - rect.bottom);
+      const dist = Math.hypot(dx, dy);
+
+      if (dist === 0) {
+        const nx = (e.clientX - cx) / (rect.width / 2);
+        const ny = (cy - e.clientY) / (rect.height / 2);
+        pointerAngle = Math.atan2(2 / rect.height, -2 / rect.width) + nx * 0.3 + ny * 0.15;
+      } else {
+        pointerAngle = Math.atan2(cy - e.clientY, e.clientX - cx);
+      }
+
+      const t = Math.max(0, 1 - dist / cfg.proximity);
+      proximityT = t * t * (3 - 2 * t);
+    };
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(btn);
+    window.addEventListener('pointermove', onPointerMove);
+    resize();
+
+    let angle = 2.4;
+    let idleAngle = 2.4;
+    let bright = 0;
+    let last = performance.now();
+
+    const render = now => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      idleAngle += cfg.speed * dt;
+      const target = pointerAngle ?? idleAngle;
+      const diff = ((target - angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      angle += diff * (1 - Math.exp(-dt * 7));
+      bright += (proximityT - bright) * (1 - Math.exp(-dt * 8));
+
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(uniforms.uAngle, angle);
+      gl.uniform3fv(uniforms.uLineColor, cfg.lineColor);
+      gl.uniform3fv(uniforms.uBaseColor, cfg.baseColor);
+      gl.uniform1f(uniforms.uIntensity, cfg.intensity * bright);
+      gl.uniform1f(uniforms.uShineSize, cfg.shineSize);
+      gl.uniform1f(uniforms.uShineFade, cfg.shineFade);
+      gl.uniform1f(uniforms.uThickness, cfg.thickness * dpr);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      requestAnimationFrame(render);
+    };
+
+    requestAnimationFrame(render);
+  });
+}
+
+initSpecularButtons();
+
+const initialInvite = new URLSearchParams(window.location.search).get('invite');
+if (initialInvite) {
+  const inviteInput = document.getElementById('collab-org-code');
+  if (inviteInput) inviteInput.value = window.location.href;
+  openAuthPanel('collaborator');
+}
+
+const DEFAULT_ORGANIZATION_CODES = ['00000000000000000000'];
+const ORGANIZATION_ACCESS_CODES = Array.isArray(firebaseConfig.organizationAccessCodes)
+  ? firebaseConfig.organizationAccessCodes
+  : DEFAULT_ORGANIZATION_CODES;
+
+function normalizeAccessCode(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function getInviteToken(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+
+  try {
+    const url = new URL(raw, window.location.origin);
+    const invite = url.searchParams.get('invite');
+    if (invite) return invite.trim();
+  } catch (e) {}
+
+  return raw;
+}
+
+function makeOrganizationId(name, uid) {
+  const slug = String(name || 'organizacao')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36) || 'organizacao';
+  return `${slug}-${uid.slice(0, 8)}`;
+}
+
+function setAuthError(id, message) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = message;
+  el.style.display = 'block';
+}
+
+async function findInvitedMember(email, organizationCode) {
+  const normalizedEmail = String(email || '').toLowerCase();
+  const inviteToken = getInviteToken(organizationCode).toLowerCase();
+  const code = normalizeAccessCode(inviteToken);
+  const snap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normalizedEmail)));
+  const matches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return matches.find(m => {
+    const memberCode = normalizeAccessCode(m.organizationCode || m.inviteCode || '');
+    const memberEmail = String(m.email || '').toLowerCase();
+    return (code && memberCode === code) || (inviteToken && memberEmail === inviteToken);
+  }) || matches[0] || null;
+}
+
+async function registerCollaborator(e) {
+  e.preventDefault();
+  const btn = document.getElementById('collab-btn');
+  if (btn) btn.disabled = true;
+
+  const name = document.getElementById('collab-name').value.trim();
+  const email = document.getElementById('collab-email').value.trim().toLowerCase();
+  const inviteValue = document.getElementById('collab-org-code').value;
+  const password = document.getElementById('collab-password').value;
+
+  if (!getInviteToken(inviteValue)) {
+    setAuthError('collab-error', 'Informe o código ou convite da organização.');
+    if (btn) btn.disabled = false;
+    return;
+  }
+
+  let createdUser = null;
+
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    createdUser = credential.user;
+    await updateProfile(credential.user, { displayName: name });
+
+    const invited = await findInvitedMember(email, inviteValue);
+    const organizationCode = invited?.organizationCode || invited?.inviteCode || normalizeAccessCode(inviteValue);
+    const role = invited?.role || 'colaborador';
+    const permissions = invited?.permissions || ['equipamentos', 'events'];
+    const organizationId = invited?.organizationId || organizationCode || getInviteToken(inviteValue);
+
+    await setDoc(doc(db, 'usuarios', credential.user.uid), {
+      name,
+      email,
+      role,
+      permissions,
+      organizationId,
+      organizationCode,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    if (invited?.id) {
+      try {
+        await updateDoc(doc(db, 'organization_members', invited.id), {
+          name,
+          email,
+          userId: credential.user.uid,
+          status: 'active',
+          updatedAt: serverTimestamp()
+        });
+      } catch (memberErr) {
+        console.warn('[estoque-me] Perfil criado, mas o convite não pôde ser marcado como ativo:', memberErr);
+      }
+    } else {
+      await addDoc(collection(db, 'organization_members'), {
+        name,
+        email,
+        userId: credential.user.uid,
+        organizationId,
+        organizationCode,
+        role,
+        roleName: 'Colaborador de Eventos',
+        permissions,
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+  } catch (err) {
+    const messages = {
+      'auth/email-already-in-use': 'Este e-mail já tem uma conta. Use “Já tenho uma conta”.',
+      'auth/weak-password': 'A senha precisa ter pelo menos 6 caracteres.',
+      'auth/invalid-email': 'E-mail inválido.',
+      'permission-denied': 'O Firebase bloqueou a criação do perfil. Ajuste as regras do Firestore e tente novamente.'
+    };
+    if (createdUser && err.code === 'permission-denied') {
+      try {
+        await deleteUser(createdUser);
+      } catch (cleanupErr) {
+        console.warn('[estoque-me] Não foi possível desfazer usuário criado sem perfil:', cleanupErr);
+        await signOut(auth);
+      }
+    }
+    setAuthError('collab-error', messages[err.code] || `Erro ao criar colaborador: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function registerOrganization(e) {
+  e.preventDefault();
+  const btn = document.getElementById('org-btn');
+  if (btn) btn.disabled = true;
+
+  const accessCode = normalizeAccessCode(document.getElementById('org-access-code').value);
+  const orgName = document.getElementById('org-name').value.trim();
+  const ownerName = document.getElementById('org-owner-name').value.trim();
+  const email = document.getElementById('org-email').value.trim().toLowerCase();
+  const password = document.getElementById('org-password').value;
+
+  if (accessCode.length !== 20 || !ORGANIZATION_ACCESS_CODES.includes(accessCode)) {
+    setAuthError('org-error', 'Código de ativação inválido.');
+    if (btn) btn.disabled = false;
+    return;
+  }
+
+  let createdUser = null;
+
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    createdUser = credential.user;
+    await updateProfile(credential.user, { displayName: ownerName });
+
+    const organizationId = makeOrganizationId(orgName, credential.user.uid);
+    const adminPermissions = ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'];
+
+    await setDoc(doc(db, 'organizations', organizationId), {
+      name: orgName,
+      ownerUid: credential.user.uid,
+      ownerEmail: email,
+      accessCode,
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    await setDoc(doc(db, 'usuarios', credential.user.uid), {
+      name: ownerName,
+      email,
+      role: 'admin',
+      permissions: adminPermissions,
+      organizationId,
+      organizationCode: accessCode,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    await addDoc(collection(db, 'organization_members'), {
+      name: ownerName,
+      email,
+      userId: credential.user.uid,
+      organizationId,
+      organizationCode: accessCode,
+      role: 'admin',
+      roleName: 'Administrador (Total)',
+      permissions: adminPermissions,
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    const messages = {
+      'auth/email-already-in-use': 'Este e-mail já tem uma conta. Use “Já tenho uma conta”.',
+      'auth/weak-password': 'A senha precisa ter pelo menos 6 caracteres.',
+      'auth/invalid-email': 'E-mail inválido.',
+      'permission-denied': 'O Firebase bloqueou a criação da organização. Ajuste as regras do Firestore e tente novamente.'
+    };
+    if (createdUser && err.code === 'permission-denied') {
+      try {
+        await deleteUser(createdUser);
+      } catch (cleanupErr) {
+        console.warn('[estoque-me] Não foi possível desfazer usuário criado sem organização:', cleanupErr);
+        await signOut(auth);
+      }
+    }
+    setAuthError('org-error', messages[err.code] || `Erro ao ativar organização: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function hasPermission(perm) {
+  const role = localStorage.getItem('userRole');
+  if (role === 'admin') return true;
+  const raw = localStorage.getItem('userPermissions');
+  if (!raw) return false;
+  try {
+    const p = JSON.parse(raw);
+    if (Array.isArray(p)) return p.includes(perm);
+    if (typeof p === 'object' && p !== null) return !!p[perm];
+  } catch(e) {}
+  return false;
+}
+
+function aplicarPermissoes() {
+  const role = localStorage.getItem('userRole');
+  const isAdm = role === 'admin';
+
+  const navMap = {
+    'nav-dashboard':    'dashboard',
+    'nav-inventory':    'inventory',
+    'nav-patrimonio':   'equipamentos',
+    'nav-events':       'events',
+    'nav-financial':    'financial',
+    'nav-charts':       'charts',
+    'nav-movements':    'movements',
+    'nav-organization': 'organization'
+  };
+
+  let firstAllowed = null;
+
+  for (const [navId, perm] of Object.entries(navMap)) {
+    const el = document.getElementById(navId);
+    if (!el) continue;
+    const allowed = isAdm || hasPermission(perm);
+    el.style.display = allowed ? 'flex' : 'none';
+    if (allowed && !firstAllowed) {
+      firstAllowed = el.dataset.page;
+    }
+  }
+
+  // Permissões de escrita / ação
+  const canManageInventory = isAdm || hasPermission('inventory_manage');
+  const newItemBtn = document.querySelector('#page-inventory .btn-primary');
+  if (newItemBtn) newItemBtn.style.display = canManageInventory ? '' : 'none';
+
+  const canManageEvents = isAdm || hasPermission('events_manage');
+  const newEventBtn = document.querySelector('#page-events .btn-primary');
+  if (newEventBtn) newEventBtn.style.display = canManageEvents ? '' : 'none';
+
+  const batchBar = document.getElementById('batch-actions-bar');
+  if (batchBar && !canManageEvents) batchBar.style.display = 'none';
+
+  // Se a página atual não for permitida, redireciona para a primeira permitida
+  const currentPerm = navMap[`nav-${currentPage}`];
+  if (currentPerm && !isAdm && !hasPermission(currentPerm)) {
+    navigate(firstAllowed || 'events');
+  }
+
+  console.log(`[estoque-me] Permissões aplicadas (Role: ${role || 'colaborador'})`);
 }
 
 async function showApp(user) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
 
-  // Set user display
+  let startPage = 'events';
+
+  // Garantir que a role e permissões estão atualizadas, buscando PRIMEIRO na organização (fonte da verdade)
+  try {
+    const normEmail = (user.email || '').toLowerCase().trim();
+    let memberData = null;
+    let memberDocId = null;
+
+    try {
+      const orgByEmailSnap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normEmail)));
+      if (!orgByEmailSnap.empty) {
+        memberData = orgByEmailSnap.docs[0].data();
+        memberDocId = orgByEmailSnap.docs[0].id;
+      } else {
+        const orgByUserSnap = await getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid)));
+        if (!orgByUserSnap.empty) {
+          memberData = orgByUserSnap.docs[0].data();
+          memberDocId = orgByUserSnap.docs[0].id;
+        }
+      }
+    } catch (orgErr) {
+      console.warn('[estoque-me] Falha ao consultar organization_members:', orgErr);
+    }
+
+    if (memberData) {
+      const role = memberData.role || 'colaborador';
+      const perms = Array.isArray(memberData.permissions) ? memberData.permissions : [];
+      localStorage.setItem('userRole', role);
+      localStorage.setItem('userPermissions', JSON.stringify(perms));
+      // Save org id for multi-tenant data isolation
+      if (memberData.organizationId) localStorage.setItem('currentOrgId', memberData.organizationId);
+
+      // Sincronizar doc do usuário na coleção usuarios
+      try {
+        await updateDoc(doc(db, 'usuarios', user.uid), {
+          role,
+          permissions: perms,
+          updatedAt: serverTimestamp()
+        });
+      } catch (_) {}
+
+      // Vincular userId no membro se ainda não constar
+      if (memberDocId && !memberData.userId) {
+        try {
+          await updateDoc(doc(db, 'organization_members', memberDocId), {
+            userId: user.uid,
+            status: 'active',
+            updatedAt: serverTimestamp()
+          });
+        } catch (_) {}
+      }
+    } else {
+      // Se não tem em organization_members, checar na coleção usuarios
+      const userDoc = await getDoc(doc(db, 'usuarios', user.uid));
+      if (userDoc.exists()) {
+        const data = userDoc.data();
+        const role = data.role || 'colaborador';
+        localStorage.setItem('userRole', role);
+        if (data.organizationId) localStorage.setItem('currentOrgId', data.organizationId);
+        if (data.permissions) {
+          localStorage.setItem('userPermissions', JSON.stringify(data.permissions));
+        } else {
+          localStorage.setItem('userPermissions', JSON.stringify([]));
+        }
+      } else {
+        localStorage.setItem('userRole', 'colaborador');
+        localStorage.setItem('userPermissions', JSON.stringify(['events']));
+      }
+    }
+  } catch (err) {
+    console.warn('[estoque-me] Erro ao carregar perfil do usuário:', err);
+    localStorage.setItem('userRole', 'colaborador');
+    localStorage.setItem('userPermissions', JSON.stringify(['events']));
+  }
+
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  const pageOrder = ['events', 'inventory', 'patrimonio', 'dashboard', 'financial', 'charts', 'movements', 'organization'];
+  const startPage = pageOrder.find(page => {
+    const perm = page === 'patrimonio' ? 'equipamentos' : page;
+    return isAdm || hasPermission(perm);
+  }) || 'events';
+
   const name = user.displayName || user.email.split('@')[0];
   document.getElementById('user-name-display').textContent = name;
   document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
 
-  // Load data & render
   await loadAllData();
-  navigate('dashboard');
+  aplicarPermissoes();
+  navigate(startPage);
 }
 
 // LOGIN FORM
 safeOn('login-form', 'submit', async e => {
   e.preventDefault();
   const btn = document.getElementById('login-btn');
-  const spinner = btn.querySelector('.btn-spinner');
-  const label   = btn.querySelector('span');
+  const spinner = btn?.querySelector('.btn-spinner');
+  const label   = btn?.querySelector('span');
   const errEl   = document.getElementById('login-error');
 
-  btn.disabled = true;
-  label.style.display = 'none';
-  spinner.style.display = 'block';
-  errEl.style.display = 'none';
+  if (btn) btn.disabled = true;
+  if (label) label.style.display = 'none';
+  if (spinner) spinner.style.display = 'block';
+  if (errEl) errEl.style.display = 'none';
 
   const email = document.getElementById('login-email').value.trim();
   const pass  = document.getElementById('login-password').value;
@@ -290,17 +1058,22 @@ safeOn('login-form', 'submit', async e => {
       'auth/too-many-requests': 'Muitas tentativas. Tente mais tarde.',
       'auth/invalid-credential': 'Credenciais inválidas. Verifique e-mail e senha.'
     };
-    errEl.textContent = messages[err.code] || 'Erro ao entrar. Verifique suas credenciais.';
-    errEl.style.display = 'block';
+    if (errEl) {
+      errEl.textContent = messages[err.code] || 'Erro ao entrar. Verifique suas credenciais.';
+      errEl.style.display = 'block';
+    }
   } finally {
-    btn.disabled = false;
-    label.style.display = 'inline';
-    spinner.style.display = 'none';
+    if (btn) btn.disabled = false;
+    if (label) label.style.display = 'inline';
+    if (spinner) spinner.style.display = 'none';
   }
 });
 
 // LOGOUT
 safeOn('logout-btn', 'click', async () => {
+  localStorage.removeItem('currentOrgId');
+  localStorage.removeItem('userRole');
+  localStorage.removeItem('userPermissions');
   await signOut(auth);
 });
 
@@ -332,31 +1105,53 @@ safeOn('sidebar-overlay', 'click', () => {
 
 // ── Navigation ─────────────────────────────────────────────
 function navigate(page) {
-  // Close mobile sidebar
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('sidebar-overlay').classList.remove('open');
-  document.getElementById('hamburger-btn').classList.remove('open');
+  const role = localStorage.getItem('userRole');
+  const isAdm = role === 'admin';
 
-  // Update nav active state
+  const pagePermMap = {
+    'dashboard':    'dashboard',
+    'inventory':    'inventory',
+    'patrimonio':   'equipamentos',
+    'events':       'events',
+    'financial':    'financial',
+    'charts':       'charts',
+    'movements':    'movements',
+    'organization': 'organization'
+  };
+
+  const reqPerm = pagePermMap[page];
+  if (reqPerm && !isAdm && !hasPermission(reqPerm)) {
+    console.warn(`[estoque-me] Acesso negado à página: ${page}`);
+    const firstAllowed = Object.keys(pagePermMap).find(p => isAdm || hasPermission(pagePermMap[p])) || 'events';
+    if (page !== firstAllowed) {
+      return navigate(firstAllowed);
+    }
+    return;
+  }
+
+  document.getElementById('sidebar')?.classList.remove('open');
+  document.getElementById('sidebar-overlay')?.classList.remove('open');
+  document.getElementById('hamburger-btn')?.classList.remove('open');
+
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
   const navEl = document.getElementById(`nav-${page}`);
   if (navEl) navEl.classList.add('active');
 
-  // Hide all pages, show target
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   const pageEl = document.getElementById(`page-${page}`);
   if (pageEl) pageEl.classList.add('active');
 
   currentPage = page;
 
-  // Render the page
   switch(page) {
-    case 'dashboard':  renderDashboard(); break;
-    case 'inventory':  renderInventory(); break;
-    case 'events':     renderEvents(); break;
-    case 'financial':  renderFinancial(); break;
-    case 'charts':     renderCharts(); break;
-    case 'movements':  renderMovements(); break;
+    case 'dashboard':    renderDashboard(); break;
+    case 'inventory':    renderInventory(); break;
+    case 'patrimonio':   renderPatrimonio(); break;
+    case 'events':       renderEvents(); break;
+    case 'financial':    renderFinancial(); break;
+    case 'charts':       renderCharts(); break;
+    case 'movements':    renderMovements(); break;
+    case 'organization': renderOrganizationMembers(); break;
   }
 }
 
@@ -370,48 +1165,191 @@ document.querySelectorAll('.nav-item').forEach(el => {
 
 // ── Data Loading ───────────────────────────────────────────
 async function loadAllData() {
-  await Promise.all([loadItems(), loadMovements(), loadEvents()]);
+  const results = await Promise.allSettled([loadItems(), loadMovements(), loadEvents(), loadOrganizationMembers(), loadAssets()]);
+  results
+    .filter(result => result.status === 'rejected')
+    .forEach(result => console.warn('[estoque-me] Falha parcial ao carregar dados:', result.reason));
+  normalizeLoadedItemReferences();
   updateAlerts();
 }
 
 async function loadItems() {
-  const snap = await getDocs(query(collection(db, 'items'), orderBy('name')));
-  items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  await ensureDefaultInventoryItems();
-  updateCategoryFilters();
+  try {
+    const snap = await getDocs(query(orgCol('items'), orderBy('name')));
+    items = mergeDuplicateItemsForDisplay(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    await ensureDefaultInventoryItems();
+    updateCategoryFilters();
+  } catch (err) {
+    items = [];
+    console.warn('[estoque-me] Sem permissão para carregar itens:', err);
+  }
+}
+
+async function loadAssets() {
+  try {
+    const snap = await getDocs(query(orgCol('assets'), orderBy('code')));
+    assets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    assets = [];
+    console.warn('[estoque-me] Sem permissão para carregar patrimônio/assets:', err);
+    if (err?.code === 'permission-denied') {
+      toast('Patrimônio bloqueado no Firebase. Libere a coleção assets nas regras do Firestore.', 'warning');
+    }
+  }
 }
 
 async function ensureDefaultInventoryItems() {
   const existingKeys = new Set(items.map(i => inventoryKey(i.name, i.category)));
-  const missingItems = DEFAULT_INVENTORY_ITEMS.filter(i => !existingKeys.has(inventoryKey(i.name, i.category)));
+  const uniqueDefaults = [];
+  const defaultKeys = new Set();
+
+  DEFAULT_INVENTORY_ITEMS.forEach(i => {
+    const key = inventoryKey(i.name, i.category);
+    if (defaultKeys.has(key)) return;
+    defaultKeys.add(key);
+    uniqueDefaults.push(i);
+  });
+
+  const missingItems = uniqueDefaults.filter(i => !existingKeys.has(inventoryKey(i.name, i.category)));
 
   if (!missingItems.length) return;
 
-  await Promise.all(missingItems.map(i => addDoc(collection(db, 'items'), {
-    name: i.name,
-    category: i.category,
-    unit: i.unit,
-    quantity: i.quantity,
-    minStock: 0,
-    lastPrice: null,
-    notes: i.notes || '',
-    priceHistory: [],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  })));
+  try {
+    await Promise.all(missingItems.map(i => addDoc(orgCol('items'), {
+      name: i.name,
+      category: i.category,
+      unit: i.unit,
+      quantity: i.quantity,
+      minStock: 0,
+      lastPrice: null,
+      notes: i.notes || '',
+      priceHistory: [],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })));
+  } catch (err) {
+    console.warn('[estoque-me] Itens padrão não foram criados automaticamente:', err);
+    return;
+  }
 
-  const snap = await getDocs(query(collection(db, 'items'), orderBy('name')));
-  items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const snap = await getDocs(query(orgCol('items'), orderBy('name')));
+  items = mergeDuplicateItemsForDisplay(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+}
+
+function mergeDuplicateItemsForDisplay(sourceItems) {
+  const groups = new Map();
+  const ungroupedItems = [];
+
+  sourceItems.forEach(item => {
+    const key = inventoryDedupeKey(item);
+    if (!key) {
+      ungroupedItems.push(item);
+      return;
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+
+  itemIdAliases = new Map();
+
+  return [...ungroupedItems, ...groups.values()
+    .map(group => {
+      if (group.length === 1) return group[0];
+
+      const keeper = chooseDuplicateKeeper(group);
+      group.forEach(item => itemIdAliases.set(item.id, keeper.id));
+      return buildMergedDisplayItem(group);
+    })]
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+}
+
+function chooseDuplicateKeeper(group) {
+  return [...group].sort((a, b) => duplicateKeepScore(b) - duplicateKeepScore(a))[0];
+}
+
+function duplicateKeepScore(item) {
+  const hasPrice = item.lastPrice != null ? 10 : 0;
+  const historyScore = Array.isArray(item.priceHistory) ? item.priceHistory.length : 0;
+  const notesScore = item.notes ? 3 : 0;
+  return hasPrice + historyScore + notesScore + timestampScore(item.updatedAt || item.createdAt);
+}
+
+function timestampScore(value) {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis() / 1000000000000;
+  if (typeof value.seconds === 'number') return value.seconds / 1000000000;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? 0 : parsed / 1000000000000;
+}
+
+function buildMergedDisplayItem(group) {
+  const keeper = chooseDuplicateKeeper(group);
+  const mergedHistory = [];
+  const historyKeys = new Set();
+
+  group.flatMap(item => item.priceHistory || []).forEach(entry => {
+    const key = `${entry.date || ''}:${entry.price ?? ''}`;
+    if (historyKeys.has(key)) return;
+    historyKeys.add(key);
+    mergedHistory.push(entry);
+  });
+
+  const notes = [...new Set(group.map(item => (item.notes || '').trim()).filter(Boolean))].join(' | ');
+  const lastPriceItem = group.find(item => item.lastPrice != null) || keeper;
+
+  return {
+    ...keeper,
+    name: keeper.name,
+    category: keeper.category || '',
+    unit: keeper.unit || 'un',
+    quantity: Math.max(...group.map(item => Number(item.quantity || 0))),
+    minStock: Math.max(...group.map(item => Number(item.minStock || 0))),
+    lastPrice: lastPriceItem.lastPrice ?? null,
+    notes,
+    priceHistory: mergedHistory
+  };
+}
+
+function normalizeLoadedItemReferences() {
+  if (!itemIdAliases.size) return;
+
+  movements = movements.map(movement => ({
+    ...movement,
+    itemId: itemIdAliases.get(movement.itemId) || movement.itemId
+  }));
+
+  events = events.map(event => ({
+    ...event,
+    items: (event.items || []).map(eventItem => ({
+      ...eventItem,
+      itemId: itemIdAliases.get(eventItem.itemId) || eventItem.itemId
+    }))
+  }));
+
+  assets = assets.map(asset => ({
+    ...asset,
+    itemId: itemIdAliases.get(asset.itemId) || asset.itemId
+  }));
 }
 
 async function loadMovements() {
-  const snap = await getDocs(query(collection(db, 'movements'), orderBy('date', 'desc')));
-  movements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  try {
+    const snap = await getDocs(query(orgCol('movements'), orderBy('date', 'desc')));
+    movements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    movements = [];
+    console.warn('[estoque-me] Sem permissão para carregar movimentações:', err);
+  }
 }
 
 async function loadEvents() {
-  const snap = await getDocs(query(collection(db, 'events'), orderBy('date', 'desc')));
-  events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  try {
+    const snap = await getDocs(query(orgCol('events'), orderBy('date', 'desc')));
+    events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    events = [];
+    console.warn('[estoque-me] Sem permissão para carregar eventos:', err);
+  }
 }
 
 // ── Alert System ───────────────────────────────────────────
@@ -427,7 +1365,7 @@ function updateAlerts() {
     mobileDot.style.display = 'block';
     banner.style.display = 'flex';
     document.getElementById('alert-banner-text').textContent =
-      `⚠️ ${criticals.length} item(s) com estoque crítico!`;
+      `${criticals.length} item(s) com estoque crítico!`;
   } else {
     badge.style.display = 'none';
     mobileDot.style.display = 'none';
@@ -520,6 +1458,504 @@ function renderDashboard() {
 }
 
 // ── Inventory ──────────────────────────────────────────────
+// ── Equipment Checklist State ─────────────────────────────
+const equipmentChecklist = JSON.parse(localStorage.getItem('equip-checklist') || '{}');
+
+let equipFilter = 'all'; // 'all' | 'pending' | 'checked'
+
+function toggleEquipmentCheck(itemId, checked) {
+  if (checked) {
+    equipmentChecklist[itemId] = true;
+  } else {
+    delete equipmentChecklist[itemId];
+  }
+  localStorage.setItem('equip-checklist', JSON.stringify(equipmentChecklist));
+  updateEquipmentChecklistBar();
+  if (currentPage === 'equipamentos') renderEquipamentos();
+  if (currentPage === 'inventory') renderInventory();
+}
+
+function toggleEquipCard(itemId) {
+  const isChecked = !!equipmentChecklist[itemId];
+  toggleEquipmentCheck(itemId, !isChecked);
+}
+
+function checkAllEquipment(checked) {
+  const equipItems = items.filter(i => (i.category || '').toLowerCase() === 'equipamentos');
+  equipItems.forEach(i => {
+    if (checked) {
+      equipmentChecklist[i.id] = true;
+    } else {
+      delete equipmentChecklist[i.id];
+    }
+  });
+  localStorage.setItem('equip-checklist', JSON.stringify(equipmentChecklist));
+  updateEquipmentChecklistBar();
+  if (currentPage === 'equipamentos') renderEquipamentos();
+  if (currentPage === 'inventory') renderInventory();
+}
+
+function setEquipFilter(filter) {
+  equipFilter = filter;
+  ['all', 'pending', 'checked'].forEach(f => {
+    const btn = document.getElementById(`equip-fil-${f}`);
+    if (btn) btn.classList.toggle('active', f === filter);
+  });
+  renderEquipamentos();
+}
+
+function clearEquipmentChecklist() {
+  Object.keys(equipmentChecklist).forEach(k => delete equipmentChecklist[k]);
+  localStorage.setItem('equip-checklist', JSON.stringify({}));
+  updateEquipmentChecklistBar();
+  if (currentPage === 'equipamentos') renderEquipamentos();
+  if (currentPage === 'inventory') renderInventory();
+}
+
+function updateEquipmentChecklistBar() {
+  const bar = document.getElementById('equip-checklist-bar');
+  const count = Object.keys(equipmentChecklist).length;
+  if (bar) {
+    if (count > 0) {
+      bar.style.display = 'flex';
+      const countEl = bar.querySelector('.equip-checklist-count');
+      if (countEl) countEl.textContent = `${count} equipamento(s) marcado(s) como retornado`;
+    } else {
+      bar.style.display = 'none';
+    }
+  }
+
+  // Update nav badge
+  const equipItems = items.filter(i => (i.category || '').toLowerCase() === 'equipamentos');
+  const totalCount = equipItems.length;
+  const checkedCount = equipItems.filter(i => !!equipmentChecklist[i.id]).length;
+  const pendingCount = totalCount - checkedCount;
+
+  const navBadge = document.getElementById('equip-badge');
+  if (navBadge) {
+    if (pendingCount > 0) {
+      navBadge.textContent = pendingCount;
+      navBadge.style.display = 'inline-flex';
+    } else {
+      navBadge.style.display = 'none';
+    }
+  }
+}
+
+function renderEquipamentos() {
+  const container = document.getElementById('equipamentos-grid');
+  if (!container) return;
+
+  const search = (document.getElementById('equip-search-input')?.value || '').toLowerCase().trim();
+  const equipItems = items.filter(i => (i.category || '').toLowerCase() === 'equipamentos');
+
+  const totalCount = equipItems.length;
+  const checkedCount = equipItems.filter(i => !!equipmentChecklist[i.id]).length;
+  const percent = totalCount > 0 ? Math.round((checkedCount / totalCount) * 100) : 0;
+
+  const labelEl = document.getElementById('equip-progress-label');
+  const subEl   = document.getElementById('equip-progress-sub');
+  const barEl   = document.getElementById('equip-progress-bar');
+
+  if (labelEl) labelEl.textContent = `${checkedCount} de ${totalCount} equipamentos conferidos`;
+  if (subEl)   subEl.textContent = `${percent}% retornado`;
+  if (barEl)   barEl.style.width = `${percent}%`;
+
+  let filtered = equipItems.filter(i => {
+    const matchSearch = !search ||
+      i.name.toLowerCase().includes(search) ||
+      (i.notes || '').toLowerCase().includes(search);
+    const isChecked = !!equipmentChecklist[i.id];
+    if (equipFilter === 'pending') return matchSearch && !isChecked;
+    if (equipFilter === 'checked') return matchSearch && isChecked;
+    return matchSearch;
+  });
+
+  if (!filtered.length) {
+    const msg = search ? 'Nenhum equipamento corresponde à busca.' :
+      equipFilter === 'pending' ? 'Excelente! Todos os equipamentos já foram conferidos e retornados.' :
+      'Nenhum equipamento retornado ainda.';
+    container.innerHTML = `
+      <div class="empty-card" style="grid-column: 1 / -1; padding: 36px 16px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--brown-mid)" stroke-width="1.5" width="48" height="48">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+        <p style="margin-top:10px; color:var(--text-muted); font-size:0.95rem;">${msg}</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(i => {
+    const isChecked = !!equipmentChecklist[i.id];
+    return `
+      <div class="equip-card ${isChecked ? 'is-returned' : ''}" onclick="toggleEquipCard('${i.id}')" role="button" tabindex="0">
+        <div class="equip-square-box ${isChecked ? 'checked' : ''}" title="${isChecked ? 'Marcar como pendente' : 'Marcar como retornado'}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </div>
+        <div class="equip-card-body">
+          <div class="equip-card-title">${esc(i.name)}</div>
+          <div class="equip-card-meta">
+            <span>Qtd: <strong>${formatNum(i.quantity)} ${esc(i.unit || 'un')}</strong></span>
+            ${i.notes ? `<span class="equip-badge-note">${esc(i.notes)}</span>` : ''}
+          </div>
+        </div>
+        <div class="equip-status-pill ${isChecked ? 'pill-returned' : 'pill-pending'}">
+          ${isChecked ? 'Retornado ✓' : 'Pendente'}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.toggleEquipmentCheck = toggleEquipmentCheck;
+window.toggleEquipCard = toggleEquipCard;
+window.checkAllEquipment = checkAllEquipment;
+window.setEquipFilter = setEquipFilter;
+window.clearEquipmentChecklist = clearEquipmentChecklist;
+window.renderEquipamentos = renderEquipamentos;
+
+function renderPatrimonio() {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('equipamentos')) {
+    const container = document.getElementById('patrimonio-tbody');
+    if (container) container.innerHTML = '<tr><td colspan="6" class="empty-cell">Você não possui permissão para acessar equipamentos e patrimônio.</td></tr>';
+    return;
+  }
+  const container = document.getElementById('patrimonio-tbody');
+  if (!container) return;
+
+  const search = (document.getElementById('patrimonio-search')?.value || '').toLowerCase().trim();
+
+  let filtered = assets.filter(a => {
+    const item = items.find(i => i.id === a.itemId);
+    const itemName = item ? item.name.toLowerCase() : '';
+    const assetCode = (a.code || '').toLowerCase();
+    return !search || assetCode.includes(search) || itemName.includes(search);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<tr><td colspan="6" class="empty-cell">Nenhum ativo encontrado.</td></tr>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(a => {
+    const item = items.find(i => i.id === a.itemId);
+    const event = events.find(e => e.id === a.currentEventId);
+    const member = organizationMembers.find(m => m.id === a.currentResponsibleId);
+    const responsibleName = member?.name || a.currentResponsibleName || (event ? event.responsible : '—');
+
+    const isInEvent = a.status === 'in_event';
+    const statusClass = isInEvent ? 'badge-critical' : 'badge-ok';
+    const statusLabel = isInEvent ? 'Em Evento' : 'No Estoque';
+
+    return `
+      <tr>
+        <td><strong>${esc(a.code)}</strong></td>
+        <td>${esc(item?.name || 'Item desconhecido')}</td>
+        <td><span class="badge ${statusClass}">${statusLabel}</span></td>
+        <td>${esc(event?.name || '—')}</td>
+        <td>${esc(responsibleName || '—')}</td>
+        <td style="text-align:right;">
+          <div class="actions-cell">
+            ${!isInEvent
+              ? `<button class="btn btn-outline btn-sm" onclick="openAssetAssignModal('${a.id}')" title="Atribuir a Evento">Atribuir</button>`
+              : `<button class="btn btn-primary btn-sm" onclick="returnAsset('${a.id}')" title="Marcar como Retornado">Retornar</button>`}
+            <button class="btn btn-ghost btn-sm" onclick="openAssetModal('${a.id}')" title="Editar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-sm danger" onclick="deleteAsset('${a.id}')" title="Excluir">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            </button>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function openAssetModal(id) {
+  document.getElementById('asset-form').reset();
+  document.getElementById('asset-id').value = '';
+  document.getElementById('asset-modal-title').textContent = 'Novo Ativo de Patrimônio';
+  document.getElementById('asset-submit-btn').textContent = 'Salvar Ativo';
+
+  const itemSelect = document.getElementById('asset-item');
+  itemSelect.innerHTML = `<option value="">Selecione o item do catálogo...</option>` +
+    items.filter(i => (i.category || '').toLowerCase() === 'equipamentos')
+         .map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+
+  populateAssetEventSelect();
+  populateAssetResponsibleSelect();
+
+  if (id) {
+    const asset = assets.find(a => a.id === id);
+    if (!asset) return;
+    document.getElementById('asset-id').value = id;
+    document.getElementById('asset-code').value = asset.code;
+    document.getElementById('asset-item').value = asset.itemId;
+    document.getElementById('asset-status').value = asset.status || 'available';
+    document.getElementById('asset-current-event').value = asset.currentEventId || '';
+    populateAssetResponsibleSelect(asset.currentEventId || '');
+    document.getElementById('asset-current-responsible').value = asset.currentResponsibleId || '';
+    document.getElementById('asset-modal-title').textContent = 'Editar Ativo';
+    document.getElementById('asset-submit-btn').textContent = 'Atualizar Ativo';
+  }
+  onAssetStatusChange();
+  openModal('asset-modal');
+}
+
+function getOpenEvents() {
+  return events.filter(e => e.status !== 'closed');
+}
+
+function getEventResponsibleOptions(eventId) {
+  const event = events.find(e => e.id === eventId);
+  const options = new Map();
+
+  if (event?.responsible) {
+    options.set(`event:${event.responsible}`, {
+      id: `event:${event.responsible}`,
+      name: event.responsible,
+      source: 'Responsável geral'
+    });
+  }
+
+  (event?.members || []).forEach(member => {
+    if (!member?.name) return;
+    options.set(member.id || `event-member:${member.name}`, {
+      id: member.id || `event-member:${member.name}`,
+      name: member.name,
+      source: 'Equipe do evento'
+    });
+  });
+
+  organizationMembers.forEach(member => {
+    if (!member?.name) return;
+    if (!options.has(member.id)) {
+      options.set(member.id, {
+        id: member.id,
+        name: member.name,
+        source: member.roleName || member.role || 'Organização'
+      });
+    }
+  });
+
+  return [...options.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+function populateAssetEventSelect() {
+  const eventSelect = document.getElementById('asset-current-event');
+  if (!eventSelect) return;
+
+  eventSelect.innerHTML = `<option value="">Selecione o evento...</option>` +
+    getOpenEvents()
+      .map(e => `<option value="${e.id}">${esc(e.name)} (${formatDate(e.date)})</option>`)
+      .join('');
+}
+
+function populateAssetResponsibleSelect(eventId = '') {
+  const respSelect = document.getElementById('asset-current-responsible');
+  if (!respSelect) return;
+
+  const options = getEventResponsibleOptions(eventId);
+  respSelect.innerHTML = `<option value="">Selecione o responsável...</option>` +
+    options
+      .map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.source ? ` - ${esc(r.source)}` : ''}</option>`)
+      .join('');
+}
+
+function onAssetStatusChange() {
+  const status = document.getElementById('asset-status')?.value || 'available';
+  const locationFields = document.getElementById('asset-location-fields');
+  const eventSelect = document.getElementById('asset-current-event');
+  const respSelect = document.getElementById('asset-current-responsible');
+  const isInEvent = status === 'in_event';
+
+  if (locationFields) locationFields.style.display = isInEvent ? 'block' : 'none';
+  if (eventSelect) eventSelect.required = isInEvent;
+  if (respSelect) respSelect.required = isInEvent;
+
+  if (!isInEvent) {
+    if (eventSelect) eventSelect.value = '';
+    if (respSelect) respSelect.value = '';
+  }
+}
+
+function onAssetEventChange() {
+  const eventId = document.getElementById('asset-current-event')?.value || '';
+  populateAssetResponsibleSelect(eventId);
+
+  const event = events.find(e => e.id === eventId);
+  const respSelect = document.getElementById('asset-current-responsible');
+  if (!respSelect || !event) return;
+
+  const directMember = (event.members || []).find(m => m.id);
+  if (directMember?.id) {
+    respSelect.value = directMember.id;
+    return;
+  }
+
+  if (event.responsible) {
+    respSelect.value = `event:${event.responsible}`;
+  }
+}
+
+async function saveAsset(e) {
+  e.preventDefault();
+  const id       = document.getElementById('asset-id').value;
+  const code     = document.getElementById('asset-code').value.trim();
+  const itemId   = document.getElementById('asset-item').value;
+  const status   = document.getElementById('asset-status').value;
+  const currentEventId = document.getElementById('asset-current-event')?.value || '';
+  const responsibleSelect = document.getElementById('asset-current-responsible');
+  const currentResponsibleId = responsibleSelect?.value || '';
+  const currentResponsibleName = responsibleSelect?.selectedOptions?.[0]?.textContent?.split(' - ')[0]?.trim() || '';
+
+  if (!code || !itemId) {
+    toast('Por favor, preencha todos os campos obrigatórios.', 'warning');
+    return;
+  }
+
+  if (status === 'in_event' && (!currentEventId || !currentResponsibleId)) {
+    toast('Informe o evento e o responsável quando o ativo não estiver no estoque.', 'warning');
+    return;
+  }
+
+  const btn = document.getElementById('asset-submit-btn');
+  btn.disabled = true;
+
+  try {
+    const data = {
+      code,
+      itemId,
+      status,
+      currentEventId: status === 'in_event' ? currentEventId : null,
+      currentResponsibleId: status === 'in_event' ? currentResponsibleId : null,
+      currentResponsibleName: status === 'in_event' ? currentResponsibleName : null,
+      updatedAt: serverTimestamp()
+    };
+
+    if (id) {
+      await updateDoc(orgDoc('assets', id), data);
+      toast('Ativo atualizado com sucesso!', 'success');
+    } else {
+      await addDoc(orgCol('assets'), data);
+      toast('Ativo registrado com sucesso!', 'success');
+    }
+
+    await loadAssets();
+    closeModal('asset-modal');
+    if (currentPage === 'patrimonio') renderPatrimonio();
+  } catch (err) {
+    toast(getAssetPermissionErrorMessage(err, 'salvar'), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function getAssetPermissionErrorMessage(err, action) {
+  if (err?.code === 'permission-denied' || String(err?.message || '').includes('insufficient permissions')) {
+    return `Erro ao ${action} ativo: libere leitura e escrita da coleção assets nas regras do Firestore.`;
+  }
+  return `Erro ao ${action} ativo: ${err.message}`;
+}
+
+function openAssetAssignModal(assetId) {
+  document.getElementById('asset-assign-form').reset();
+  document.getElementById('assign-asset-id').value = assetId;
+
+  const eventSelect = document.getElementById('assign-event');
+  eventSelect.innerHTML = `<option value="">Selecione um evento aberto...</option>` +
+    events.filter(e => e.status !== 'closed')
+           .map(e => `<option value="${e.id}">${esc(e.name)} (${formatDate(e.date)})</option>`).join('');
+
+  const respSelect = document.getElementById('assign-responsible');
+  respSelect.innerHTML = `<option value="">Selecione o colaborador...</option>` +
+    organizationMembers.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+
+  openModal('asset-assign-modal');
+}
+
+async function confirmAssetAssignment(e) {
+  e.preventDefault();
+  const assetId   = document.getElementById('assign-asset-id').value;
+  const eventId   = document.getElementById('assign-event').value;
+  const responsibleSelect = document.getElementById('assign-responsible');
+  const memberId  = responsibleSelect.value;
+  const responsibleName = responsibleSelect.selectedOptions?.[0]?.textContent?.trim() || '';
+
+  if (!eventId || !memberId) {
+    toast('Selecione o evento e o responsável.', 'warning');
+    return;
+  }
+
+  try {
+    await updateDoc(orgDoc('assets', assetId), {
+      status: 'in_event',
+      currentEventId: eventId,
+      currentResponsibleId: memberId,
+      currentResponsibleName: responsibleName,
+      updatedAt: serverTimestamp()
+    });
+    toast('Ativo atribuído ao evento com sucesso!', 'success');
+    await loadAssets();
+    closeModal('asset-assign-modal');
+    if (currentPage === 'patrimonio') renderPatrimonio();
+  } catch (err) {
+    toast(getAssetPermissionErrorMessage(err, 'atribuir'), 'error');
+  }
+}
+
+async function returnAsset(assetId) {
+  if (!confirm('Marcar este ativo como retornado e disponível?')) return;
+  try {
+    await updateDoc(orgDoc('assets', assetId), {
+      status: 'available',
+      currentEventId: null,
+      currentResponsibleId: null,
+      currentResponsibleName: null,
+      updatedAt: serverTimestamp()
+    });
+    toast('Ativo retornado com sucesso!', 'success');
+    await loadAssets();
+    if (currentPage === 'patrimonio') renderPatrimonio();
+  } catch (err) {
+    toast(getAssetPermissionErrorMessage(err, 'retornar'), 'error');
+  }
+}
+
+async function deleteAsset(assetId) {
+  if (!confirm('Tem certeza que deseja excluir este registro de patrimônio?')) return;
+  try {
+    await deleteDoc(orgDoc('assets', assetId));
+    toast('Ativo excluído.', 'success');
+    await loadAssets();
+    if (currentPage === 'patrimonio') renderPatrimonio();
+  } catch (err) {
+    toast('Erro ao excluir: ' + err.message, 'error');
+  }
+}
+
+// ── Inventory Drawer State ─────────────────────────────────
+const invDrawerState = JSON.parse(localStorage.getItem('inv-drawer-state') || '{"equipamentos":true,"insumos":true}');
+
+function toggleInvDrawer(key) {
+  invDrawerState[key] = !invDrawerState[key];
+  localStorage.setItem('inv-drawer-state', JSON.stringify(invDrawerState));
+  _applyInvDrawerState(key);
+}
+
+function _applyInvDrawerState(key) {
+  const body = document.getElementById(`inv-drawer-${key}-body`);
+  const btn  = document.querySelector(`#inv-drawer-${key} .inv-drawer-header`);
+  const chevron = btn?.querySelector('.inv-drawer-chevron');
+  const isOpen = !!invDrawerState[key];
+  if (body) body.classList.toggle('is-open', isOpen);
+  if (btn)     btn.setAttribute('aria-expanded', String(isOpen));
+  if (chevron) chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(-90deg)';
+}
+
 function renderInventory() {
   const search   = (document.getElementById('inventory-search')?.value || '').toLowerCase();
   const catFilter= document.getElementById('inventory-category-filter')?.value || '';
@@ -537,64 +1973,155 @@ function renderInventory() {
     return matchSearch && matchCat && matchAlert;
   });
 
-  const tbody = document.getElementById('inventory-tbody');
-  if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="empty-cell">Nenhum item encontrado</td></tr>`;
-    return;
+  // Split into Equipamentos vs Insumos
+  const equipItems  = filtered.filter(i => (i.category || '').toLowerCase() === 'equipamentos');
+  const insumoItems = filtered.filter(i => (i.category || '').toLowerCase() !== 'equipamentos');
+
+  // ── Build rows helper ──────────────────────────────────────
+  function buildRows(list, isEquip) {
+    if (!list.length) {
+      return `<tr><td colspan="11" class="empty-cell">Nenhum item encontrado</td></tr>`;
+    }
+    // Group insumos by sub-category
+    if (!isEquip) {
+      const grouped = groupInventoryByCategory(list);
+      return grouped.map(group => {
+        const rows = group.items.map(i => buildItemRow(i, false)).join('');
+        return `
+          <tr class="inventory-group-row">
+            <td colspan="11">
+              <div class="inventory-group-title">
+                <span>${esc(group.category)}</span>
+                <small>${group.items.length} ${group.items.length === 1 ? 'item' : 'itens'}</small>
+              </div>
+            </td>
+          </tr>
+          ${rows}`;
+      }).join('');
+    }
+    return list.map(i => buildItemRow(i, true)).join('');
   }
 
-  const grouped = groupInventoryByCategory(filtered);
+  function buildItemRow(i, isEquip) {
+    const isCritical = isCriticalStock(i);
+    const ph = i.priceHistory || [];
+    const prices = ph.map(p => p.price).filter(Boolean);
+    const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
+    const bestPrice = prices.length ? Math.min(...prices) : null;
+    const fiscalText = formatFiscalSummary(i.fiscal);
+    return `<tr>
+      <td></td>
+      <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
+      <td>${esc(i.category||'—')}</td>
+      <td>${esc(i.unit)}</td>
+      <td style="font-weight:600;">${formatNum(i.quantity)}</td>
+      <td>${formatNum(i.minStock)}</td>
+      <td>
+        ${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}
+        ${fiscalText ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${fiscalText}</div>` : ''}
+      </td>
+      <td>${avgPrice  != null ? formatCurrency(avgPrice)  : '—'}</td>
+      <td>${bestPrice != null ? formatCurrency(bestPrice) : '—'}</td>
+      <td><span class="badge ${isCritical?'badge-critical':'badge-ok'}">${isCritical?'Crítico':'Normal'}</span></td>
+      <td>
+        <div class="actions-cell">
+          <button class="icon-btn" onclick="viewPriceHistory('${i.id}')" title="Histórico de preços">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </button>
+          <button class="icon-btn" onclick="openMovementModal('${i.id}')" title="Registrar movimentação">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
+          </button>
+          ${localStorage.getItem('userRole') === 'admin' ? `
+          <button class="icon-btn" onclick="editItem('${i.id}')" title="Editar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="icon-btn danger" onclick="deleteItem('${i.id}')" title="Excluir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>` : ''}
+        </div>
+      </td>
+    </tr>`;
+  }
 
-  tbody.innerHTML = grouped.map(group => {
-    const rows = group.items.map(i => {
-      const isCritical = isCriticalStock(i);
-      const ph = i.priceHistory || [];
-      const prices = ph.map(p => p.price).filter(Boolean);
-      const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
-      const bestPrice = prices.length ? Math.min(...prices) : null;
+  // ── Populate Equipamentos drawer ───────────────────────────
+  const tbodyEquip = document.getElementById('inventory-tbody-equipamentos');
+  if (tbodyEquip) tbodyEquip.innerHTML = buildRows(equipItems, true);
 
-      return `<tr>
-        <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
-        <td>${esc(i.category||'—')}</td>
-        <td>${esc(i.unit)}</td>
-        <td style="font-weight:600;">${formatNum(i.quantity)}</td>
-        <td>${formatNum(i.minStock)}</td>
-        <td>${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}</td>
-        <td>${avgPrice  != null ? formatCurrency(avgPrice)  : '—'}</td>
-        <td>${bestPrice != null ? formatCurrency(bestPrice) : '—'}</td>
-        <td><span class="badge ${isCritical?'badge-critical':'badge-ok'}">${isCritical?'Crítico':'Normal'}</span></td>
-        <td>
-          <div class="actions-cell">
-            <button class="icon-btn" onclick="viewPriceHistory('${i.id}')" title="Histórico de preços">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-            </button>
-            <button class="icon-btn" onclick="openMovementModal('${i.id}')" title="Registrar movimentação">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
-            </button>
-            <button class="icon-btn" onclick="editItem('${i.id}')" title="Editar">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            </button>
-            <button class="icon-btn danger" onclick="deleteItem('${i.id}')" title="Excluir">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-            </button>
-          </div>
-        </td>
-      </tr>`;
-    }).join('');
+  // ── Counters Equipamentos ──────────────────────────────────
+  const equipCritical = equipItems.filter(i => isCriticalStock(i)).length;
+  const equipCountEl    = document.getElementById('inv-drawer-equip-count');
+  const equipCritEl     = document.getElementById('inv-drawer-equip-critical');
+  const equipCritNumEl  = document.getElementById('inv-drawer-equip-critical-num');
+  if (equipCountEl)   equipCountEl.textContent = `${equipItems.length} ${equipItems.length === 1 ? 'item' : 'itens'}`;
+  if (equipCritEl)    equipCritEl.style.display = equipCritical > 0 ? 'inline-flex' : 'none';
+  if (equipCritNumEl) equipCritNumEl.textContent = equipCritical;
 
-    return `
-      <tr class="inventory-group-row">
-        <td colspan="10">
-          <div class="inventory-group-title">
-            <span>${esc(group.category)}</span>
-            <small>${group.items.length} ${group.items.length === 1 ? 'item' : 'itens'}</small>
-          </div>
-        </td>
-      </tr>
-      ${rows}
-    `;
-  }).join('');
+  // ── Populate Insumos drawer ────────────────────────────────
+  const tbodyInsumos = document.getElementById('inventory-tbody-insumos');
+  if (tbodyInsumos) tbodyInsumos.innerHTML = buildRows(insumoItems, false);
+
+  // ── Counters Insumos ──────────────────────────────────────
+  const insumosCritical = insumoItems.filter(i => isCriticalStock(i)).length;
+  const insumosCountEl    = document.getElementById('inv-drawer-insumos-count');
+  const insumosCritEl     = document.getElementById('inv-drawer-insumos-critical');
+  const insumosCritNumEl  = document.getElementById('inv-drawer-insumos-critical-num');
+  if (insumosCountEl)   insumosCountEl.textContent = `${insumoItems.length} ${insumoItems.length === 1 ? 'item' : 'itens'}`;
+  if (insumosCritEl)    insumosCritEl.style.display = insumosCritical > 0 ? 'inline-flex' : 'none';
+  if (insumosCritNumEl) insumosCritNumEl.textContent = insumosCritical;
+
+  // ── Apply drawer open/close state ─────────────────────────
+  requestAnimationFrame(() => {
+    _applyInvDrawerState('equipamentos');
+    _applyInvDrawerState('insumos');
+    // Animate rows in — needs another frame so drawer is open & rows are measured
+    requestAnimationFrame(applyInventoryRowAnimations);
+  });
+
 }
+
+// ── Inventory Row Animation (AnimatedList-style) ───────────
+let _invRowObserver = null;
+
+function applyInventoryRowAnimations() {
+  // Disconnect previous observer
+  if (_invRowObserver) { _invRowObserver.disconnect(); _invRowObserver = null; }
+
+  const tbodies = [
+    document.getElementById('inventory-tbody-equipamentos'),
+    document.getElementById('inventory-tbody-insumos')
+  ];
+
+  const dataRows = [];
+  tbodies.forEach(tbody => {
+    if (!tbody) return;
+    // Exclude group-header rows (they have no data-index)
+    tbody.querySelectorAll('tr').forEach(tr => {
+      if (!tr.classList.contains('inventory-group-row')) dataRows.push(tr);
+    });
+  });
+
+  // Reset animation classes
+  dataRows.forEach((tr, idx) => {
+    tr.classList.remove('inv-row-in', 'inv-row-animated');
+    tr.style.transitionDelay = `${Math.min(idx % 8, 7) * 14}ms`;
+    tr.classList.add('inv-row-animated');
+  });
+
+  _invRowObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const tr = entry.target;
+        tr.classList.add('inv-row-in');
+        _invRowObserver.unobserve(tr);
+      }
+    });
+  }, { threshold: 0.15 });
+
+  requestAnimationFrame(() => dataRows.forEach(tr => _invRowObserver.observe(tr)));
+}
+
+window.toggleInvDrawer = toggleInvDrawer;
+
 
 // ── Item CRUD ──────────────────────────────────────────────
 function openItemModal(id) {
@@ -615,7 +2142,11 @@ function editItem(id) {
   document.getElementById('item-unit').value       = item.unit;
   document.getElementById('item-quantity').value   = item.quantity;
   document.getElementById('item-min-stock').value  = item.minStock;
-  document.getElementById('item-last-price').value = item.lastPrice || '';
+  document.getElementById('item-last-price').value = item.lastBasePrice ?? item.lastPrice ?? '';
+  document.getElementById('item-ipi').value        = item.fiscal?.ipi ?? 0;
+  document.getElementById('item-icms').value       = item.fiscal?.icms ?? 0;
+  document.getElementById('item-iss').value        = item.fiscal?.iss ?? 0;
+  document.getElementById('item-freight').value    = item.fiscal?.freight ?? 0;
   document.getElementById('item-notes').value      = item.notes || '';
   document.getElementById('item-modal-title').textContent = 'Editar Item';
   document.getElementById('item-submit-btn').textContent  = 'Atualizar Item';
@@ -631,7 +2162,15 @@ async function saveItem(e) {
   const quantity = parseFloat(document.getElementById('item-quantity').value);
   const minStock = parseFloat(document.getElementById('item-min-stock').value);
   const lastPriceVal = document.getElementById('item-last-price').value;
-  const lastPrice = lastPriceVal ? parseFloat(lastPriceVal) : null;
+  const basePrice = lastPriceVal ? parseFloat(lastPriceVal) : null;
+  const fiscal = {
+    ipi: readNumber('item-ipi'),
+    icms: readNumber('item-icms'),
+    iss: readNumber('item-iss'),
+    freight: readNumber('item-freight')
+  };
+  const fiscalCost = basePrice != null ? calcFiscalCost(basePrice, quantity, fiscal) : null;
+  const lastPrice = fiscalCost ? fiscalCost.finalUnitCost : null;
   const notes    = document.getElementById('item-notes').value.trim();
 
   const btn = document.getElementById('item-submit-btn');
@@ -641,24 +2180,42 @@ async function saveItem(e) {
     if (id) {
       // EDIT existing
       const existing = items.find(i => i.id === id);
-      const updateData = { name, category, unit, quantity, minStock, notes, updatedAt: serverTimestamp() };
+      const updateData = {
+        name,
+        category,
+        unit,
+        quantity,
+        minStock,
+        notes,
+        fiscal,
+        lastBasePrice: basePrice,
+        updatedAt: serverTimestamp()
+      };
 
       // If price changed, add to history
       if (lastPrice != null && lastPrice !== existing.lastPrice) {
         const history = existing.priceHistory || [];
-        history.push({ price: lastPrice, date: new Date().toISOString().split('T')[0] });
+        history.push({
+          price: lastPrice,
+          basePrice,
+          fiscal,
+          total: fiscalCost.total,
+          date: new Date().toISOString().split('T')[0]
+        });
         updateData.priceHistory = history;
         updateData.lastPrice = lastPrice;
+      } else if (lastPrice != null) {
+        updateData.lastPrice = lastPrice;
       }
-      await updateDoc(doc(db, 'items', id), updateData);
+      await updateDoc(orgDoc('items', id), updateData);
       toast('Item atualizado com sucesso!', 'success');
     } else {
       // NEW item
       const priceHistory = lastPrice != null
-        ? [{ price: lastPrice, date: new Date().toISOString().split('T')[0] }]
+        ? [{ price: lastPrice, basePrice, fiscal, total: fiscalCost.total, date: new Date().toISOString().split('T')[0] }]
         : [];
-      await addDoc(collection(db, 'items'), {
-        name, category, unit, quantity, minStock, lastPrice, notes, priceHistory,
+      await addDoc(orgCol('items'), {
+        name, category, unit, quantity, minStock, lastPrice, lastBasePrice: basePrice, fiscal, notes, priceHistory,
         createdAt: serverTimestamp()
       });
       toast('Item adicionado com sucesso!', 'success');
@@ -679,7 +2236,7 @@ async function saveItem(e) {
 async function deleteItem(id) {
   if (!confirm('Tem certeza que deseja excluir este item? Esta ação não pode ser desfeita.')) return;
   try {
-    await deleteDoc(doc(db, 'items', id));
+    await deleteDoc(orgDoc('items', id));
     await loadItems();
     updateAlerts();
     if (currentPage === 'inventory') renderInventory();
@@ -736,62 +2293,660 @@ function viewPriceHistory(id) {
   openModal('price-history-modal');
 }
 
-// ── Events ─────────────────────────────────────────────────
-function openEventModal(id) {
-  document.getElementById('event-form').reset();
-  document.getElementById('event-id').value = '';
-  document.getElementById('event-modal-title').textContent = 'Novo Evento';
-  document.getElementById('event-items-list').innerHTML = '';
-  document.getElementById('event-date').value = new Date().toISOString().split('T')[0];
-  addEventItemRow(); // Add one blank row
-  openModal('event-modal');
+// ── Events & Spreadsheet Pricing System ────────────────────────
+const SPREADSHEET_CATALOG = {
+  "café de kg": { purchasePrice: 75.0, purchaseQty: 1.0, purchaseUnit: "kg", unitPrice: 75.0, baseUnit: "kg" },
+  "pacote 250 gramas": { purchasePrice: 17.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 17.5, baseUnit: "un" },
+  "leite integral": { purchasePrice: 8.0, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 8.0, baseUnit: "L" },
+  "leite vegetal": { purchasePrice: 12.5, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 12.5, baseUnit: "L" },
+  "galão de água": { purchasePrice: 11.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 11.0, baseUnit: "un" },
+  "agua tonica": { purchasePrice: 7.0, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 7.0, baseUnit: "L" },
+  "açucar": { purchasePrice: 83.0, purchaseQty: 6290.0, purchaseUnit: "g", unitPrice: 0.013196, baseUnit: "g" },
+  "adoçante": { purchasePrice: 38.9, purchaseQty: 562.5, purchaseUnit: "g", unitPrice: 0.069156, baseUnit: "g" },
+  "mexedor": { purchasePrice: 565.0, purchaseQty: 15818.0, purchaseUnit: "g", unitPrice: 0.035719, baseUnit: "g" },
+  "canudo": { purchasePrice: 51.34, purchaseQty: 523.5, purchaseUnit: "g", unitPrice: 0.098071, baseUnit: "g" },
+  "guardanapo": { purchasePrice: 41.95, purchaseQty: 220.0, purchaseUnit: "g", unitPrice: 0.190682, baseUnit: "g" },
+  "perfex (folhas)": { purchasePrice: 0.18, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.18, baseUnit: "un" },
+  "xarope caramelo": { purchasePrice: 60.9, purchaseQty: 1000.0, purchaseUnit: "ml", unitPrice: 0.0609, baseUnit: "ml" },
+  "xaropes avelã": { purchasePrice: 60.9, purchaseQty: 1000.0, purchaseUnit: "ml", unitPrice: 0.0609, baseUnit: "ml" },
+  "xaropes doce de leite": { purchasePrice: 60.9, purchaseQty: 1000.0, purchaseUnit: "ml", unitPrice: 0.0609, baseUnit: "ml" },
+  "xarope citrico": { purchasePrice: 60.9, purchaseQty: 1000.0, purchaseUnit: "ml", unitPrice: 0.0609, baseUnit: "ml" },
+  "chocolate quente": { purchasePrice: 718.0, purchaseQty: 40.0, purchaseUnit: "un", unitPrice: 17.95, baseUnit: "un" },
+  "calda - chocolate": { purchasePrice: 15.0, purchaseQty: 1000.0, purchaseUnit: "g", unitPrice: 0.015, baseUnit: "g" },
+  "cha quente": { purchasePrice: 0.6, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.6, baseUnit: "un" },
+  "nutella": { purchasePrice: 175.0, purchaseQty: 3000.0, purchaseUnit: "g", unitPrice: 0.058333, baseUnit: "g" },
+  "pistache": { purchasePrice: 140.0, purchaseQty: 3000.0, purchaseUnit: "g", unitPrice: 0.046667, baseUnit: "g" },
+  "capsula de gás": { purchasePrice: 3.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 3.5, baseUnit: "un" },
+  "chantilly": { purchasePrice: 19.9, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 19.9, baseUnit: "L" },
+  "adesivos": { purchasePrice: 65.0, purchaseQty: 288.0, purchaseUnit: "un", unitPrice: 0.225694, baseUnit: "un" },
+  "pelota da bike": { purchasePrice: 25.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 25.0, baseUnit: "un" },
+  "cardapio": { purchasePrice: 3.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 3.5, baseUnit: "un" },
+  "stencil": { purchasePrice: 15.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 15.0, baseUnit: "un" },
+  "chocolate para polvilhar": { purchasePrice: 35.0, purchaseQty: 1000.0, purchaseUnit: "g", unitPrice: 0.035, baseUnit: "g" },
+  "saco de lixo": { purchasePrice: 0.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.5, baseUnit: "un" },
+  "petit full": { purchasePrice: 31.5, purchaseQty: 1000.0, purchaseUnit: "g", unitPrice: 0.0315, baseUnit: "g" },
+  "vasilha pet full": { purchasePrice: 0.0, purchaseQty: 0.0, purchaseUnit: "un", unitPrice: 0, baseUnit: "un" },
+  "copos 100 ml": { purchasePrice: 0.23, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.23, baseUnit: "un" },
+  "copos papel 180 ml": { purchasePrice: 0.3, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.3, baseUnit: "un" },
+  "copos acrilico 200 ml": { purchasePrice: 0.35, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.35, baseUnit: "un" },
+  "taça de acrilico": { purchasePrice: 0.35, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 0.35, baseUnit: "un" },
+  "saco de gelo": { purchasePrice: 10.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 10.0, baseUnit: "un" },
+  "cha - iced tea": { purchasePrice: 0, purchaseQty: 1, purchaseUnit: "kg", unitPrice: 0.0, baseUnit: "kg" },
+  "plotagem da bike": { purchasePrice: 95.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 95.0, baseUnit: "un" },
+  "seibem": { purchasePrice: 3.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 3.5, baseUnit: "un" },
+  "petit four": { purchasePrice: 78.0, purchaseQty: 1000.0, purchaseUnit: "kg", unitPrice: 0.078, baseUnit: "kg" },
+  "brownie": { purchasePrice: 3.3, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 3.3, baseUnit: "un" },
+  "água mineral copo": { purchasePrice: 1.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 1.0, baseUnit: "un" },
+  "refresqueira (água saborizada)": { purchasePrice: 40.0, purchaseQty: 5.0, purchaseUnit: "un", unitPrice: 8.0, baseUnit: "un" },
+  "face coffee (impressão naespuma)": { purchasePrice: 800.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 800.0, baseUnit: "un" },
+  "chopp tradicional (30l)": { purchasePrice: 700.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 700.0, baseUnit: "un" },
+  "chopp tradicional (50l)": { purchasePrice: 800.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 800.0, baseUnit: "un" },
+  "chopp heineken (30l)": { purchasePrice: 800.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 800.0, baseUnit: "un" },
+  "chopp heineken (50l)": { purchasePrice: 900.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 900.0, baseUnit: "un" },
+  "chopp brahma (30l)": { purchasePrice: 800.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 800.0, baseUnit: "un" },
+  "chopp brahma (50l)": { purchasePrice: 900.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 900.0, baseUnit: "un" },
+  "locação super automática(bsb/rec)": { purchasePrice: 250.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 250.0, baseUnit: "un" }
+};
+
+function lookupSpreadsheetData(name) {
+  if (!name) return null;
+  const clean = name.toLowerCase().trim();
+  for (const [key, val] of Object.entries(SPREADSHEET_CATALOG)) {
+    if (clean.includes(key) || key.includes(clean)) return val;
+  }
+  return null;
+}
+
+// Converte quantidade entre unidades (g, kg, L, ml, etc.)
+function convertUnits(val, fromUnit, toUnit) {
+  const v = parseFloat(val) || 0;
+  if (!fromUnit || !toUnit || fromUnit === toUnit) return v;
+  const f = fromUnit.toLowerCase().trim();
+  const t = toUnit.toLowerCase().trim();
+
+  // Massa
+  if (f === 'g' && t === 'kg') return v / 1000;
+  if (f === 'kg' && t === 'g') return v * 1000;
+
+  // Volume
+  if ((f === 'ml' || f === 'mililitros') && (t === 'l' || t === 'litros')) return v / 1000;
+  if ((f === 'l' || f === 'litros') && (t === 'ml' || t === 'mililitros')) return v * 1000;
+
+  return v;
+}
+
+function convertToBaseUnit(value, fromUnit, toUnit) {
+  return convertUnits(value, fromUnit, toUnit);
+}
+
+function calcUnitPrice(totalPrice, quantity, unitFrom, unitTo) {
+  if (!totalPrice || !quantity) return null;
+  const baseQty = convertUnits(quantity, unitFrom, unitTo);
+  if (!baseQty) return null;
+  return totalPrice / baseQty;
+}
+
+function readNumber(id) {
+  const value = document.getElementById(id)?.value;
+  return value ? parseFloat(value) || 0 : 0;
+}
+
+function calcFiscalCost(baseUnitPrice = 0, quantity = 0, fiscal = {}) {
+  const base = Number(baseUnitPrice) || 0;
+  const qty = Number(quantity) || 0;
+  const ipi = Number(fiscal.ipi || 0);
+  const icms = Number(fiscal.icms || 0);
+  const iss = Number(fiscal.iss || 0);
+  const freight = Number(fiscal.freight || 0);
+  const taxRate = (ipi + icms + iss) / 100;
+  const taxPerUnit = base * taxRate;
+  const freightPerUnit = qty > 0 ? freight / qty : 0;
+  const finalUnitCost = base + taxPerUnit + freightPerUnit;
+
+  return {
+    baseUnitPrice: base,
+    ipi,
+    icms,
+    iss,
+    freight,
+    taxPerUnit,
+    freightPerUnit,
+    finalUnitCost,
+    total: finalUnitCost * qty
+  };
+}
+
+function movementValue(movement) {
+  if (movement.total != null) return Number(movement.total) || 0;
+  const unit = movement.finalUnitCost ?? movement.price;
+  return (Number(movement.quantity) || 0) * (Number(unit) || 0);
+}
+
+function formatFiscalSummary(fiscal = {}) {
+  const parts = [];
+  if (Number(fiscal.ipi || 0) > 0) parts.push(`IPI ${formatNum(fiscal.ipi)}%`);
+  if (Number(fiscal.icms || 0) > 0) parts.push(`ICMS ${formatNum(fiscal.icms)}%`);
+  if (Number(fiscal.iss || 0) > 0) parts.push(`ISS ${formatNum(fiscal.iss)}%`);
+  if (Number(fiscal.freight || 0) > 0) parts.push(`Frete ${formatCurrency(fiscal.freight)}`);
+  return parts.join(' · ');
+}
+
+function updateEventItemCalc(row) {
+  if (!row) return;
+  const priceInput  = row.querySelector('[name="event-item-purchase-price"]');
+  const packQtyInput= row.querySelector('[name="event-item-purchase-qty"]');
+  const packUnitSel = row.querySelector('[name="event-item-purchase-unit"]');
+  const qtyInput    = row.querySelector('[name="event-item-qty"]');
+  const qtyUnitSel  = row.querySelector('[name="event-item-qty-unit"]');
+  const retInput    = row.querySelector('[name="event-item-returned"]');
+  const retUnitSel  = row.querySelector('[name="event-item-returned-unit"]');
+
+  const unitPriceEl = row.querySelector('.event-item-unit-price');
+  const consumedEl  = row.querySelector('.event-item-consumed-info');
+  const costEl      = row.querySelector('.event-item-cost-info');
+
+  const purchasePrice = parseFloat(priceInput?.value) || 0;
+  const purchaseQty   = parseFloat(packQtyInput?.value) || 0;
+  const purchaseUnit  = packUnitSel?.value || 'un';
+
+  const qtyLevada     = parseFloat(qtyInput?.value) || 0;
+  const qtyLevadaUnit = qtyUnitSel?.value || purchaseUnit;
+
+  const qtyVoltou     = parseFloat(retInput?.value) || 0;
+  const qtyVoltouUnit = retUnitSel?.value || purchaseUnit;
+
+  let unitPrice = null;
+  if (purchasePrice > 0 && purchaseQty > 0) {
+    unitPrice = purchasePrice / purchaseQty;
+  }
+
+  if (unitPrice != null && unitPriceEl) {
+    let extraUnit = '';
+    if (purchaseUnit === 'g') {
+      extraUnit = ` (${formatCurrency(unitPrice * 1000)}/kg)`;
+    } else if (purchaseUnit === 'kg') {
+      extraUnit = ` (${formatCurrency(unitPrice / 1000)}/g)`;
+    } else if (purchaseUnit === 'ml') {
+      extraUnit = ` (${formatCurrency(unitPrice * 1000)}/L)`;
+    } else if (purchaseUnit === 'L') {
+      extraUnit = ` (${formatCurrency(unitPrice / 1000)}/ml)`;
+    }
+    unitPriceEl.textContent = `R$ Unit.: ${formatCurrency(unitPrice)}/${purchaseUnit}${extraUnit} (Fator: ${formatNum(purchaseQty)})`;
+  } else if (unitPriceEl) {
+    unitPriceEl.textContent = '';
+  }
+
+  if (qtyLevada > 0) {
+    const levadaInPack = convertUnits(qtyLevada, qtyLevadaUnit, purchaseUnit);
+    const voltouInPack = convertUnits(qtyVoltou, qtyVoltouUnit, purchaseUnit);
+    const consumedInPack = Math.max(0, levadaInPack - voltouInPack);
+
+    if (consumedEl) {
+      let consumedExtra = '';
+      if (purchaseUnit === 'g' && consumedInPack >= 1000) {
+        consumedExtra = ` (${formatNum(consumedInPack / 1000)} kg)`;
+      } else if (purchaseUnit === 'ml' && consumedInPack >= 1000) {
+        consumedExtra = ` (${formatNum(consumedInPack / 1000)} L)`;
+      }
+      consumedEl.textContent = `Consumo: ${formatNum(consumedInPack)} ${purchaseUnit}${consumedExtra}`;
+    }
+
+    if (unitPrice != null && costEl) {
+      const itemCost = consumedInPack * unitPrice;
+      costEl.textContent = `Custo Total: ${formatCurrency(itemCost)}`;
+    } else if (costEl) {
+      costEl.textContent = '';
+    }
+  } else {
+    if (consumedEl) consumedEl.textContent = '';
+    if (costEl) costEl.textContent = '';
+  }
+}
+
+function onEventItemProductChange(selectEl) {
+  const row = selectEl.closest('.event-item-row');
+  if (!row) return;
+
+  const itemObj = items.find(i => i.id === selectEl.value);
+  if (!itemObj) return;
+
+  const defaultData = lookupSpreadsheetData(itemObj.name);
+  const baseUnit = itemObj.unit || defaultData?.baseUnit || 'un';
+
+  const priceInput  = row.querySelector('[name="event-item-purchase-price"]');
+  const packQtyInput= row.querySelector('[name="event-item-purchase-qty"]');
+  const packUnitSel = row.querySelector('[name="event-item-purchase-unit"]');
+  const qtyUnitSel  = row.querySelector('[name="event-item-qty-unit"]');
+  const retUnitSel  = row.querySelector('[name="event-item-returned-unit"]');
+
+  if (defaultData) {
+    if (priceInput) priceInput.value = defaultData.purchasePrice;
+    if (packQtyInput) packQtyInput.value = defaultData.purchaseQty;
+    if (packUnitSel) packUnitSel.value = defaultData.purchaseUnit;
+    if (qtyUnitSel) qtyUnitSel.value = (defaultData.purchaseUnit === 'g' || baseUnit === 'g') ? 'kg' : (defaultData.purchaseUnit || baseUnit);
+    if (retUnitSel) retUnitSel.value = (baseUnit === 'kg' || baseUnit === 'g') ? 'g' : (defaultData.purchaseUnit || baseUnit);
+  } else {
+    if (priceInput && itemObj.lastPrice) priceInput.value = itemObj.lastPrice;
+    if (packQtyInput && !packQtyInput.value) packQtyInput.value = 1;
+    if (packUnitSel) packUnitSel.value = baseUnit;
+    if (qtyUnitSel) qtyUnitSel.value = baseUnit;
+    if (retUnitSel) retUnitSel.value = baseUnit;
+  }
+
+  updateEventItemCalc(row);
 }
 
 function addEventItemRow(item = null) {
   const container = document.getElementById('event-items-list');
-  const idx = container.children.length;
+  if (!container) return;
+
   const itemOptions = items.map(i =>
-    `<option value="${i.id}" ${item && item.itemId===i.id?'selected':''}>${esc(i.name)} (${esc(i.unit)})</option>`
+    `<option value="${i.id}" ${item && item.itemId === i.id ? 'selected' : ''}>${esc(i.name)} (${esc(i.unit)})</option>`
   ).join('');
+
+  const selectedItem = item ? items.find(i => i.id === item.itemId) : null;
+  const itemName = selectedItem?.name || item?.itemName || '';
+  const defaultData = lookupSpreadsheetData(itemName);
+
+  const baseUnit = selectedItem?.unit || defaultData?.baseUnit || 'un';
+  const purchasePriceVal = item?.purchasePrice ?? (defaultData?.purchasePrice ?? (selectedItem?.lastPrice || ''));
+  const purchaseQtyVal   = item?.purchaseQty ?? (defaultData?.purchaseQty ?? 1);
+  const purchaseUnitVal  = item?.purchaseUnit ?? (defaultData?.purchaseUnit ?? baseUnit);
+
+  const qtyVal     = item?.qtyRaw ?? (item ? item.quantity : '');
+  const qtyUnitVal = item?.qtyUnit ?? (baseUnit === 'g' ? 'kg' : baseUnit);
+
+  const retVal     = item?.returnedRaw ?? (item ? (item.returned || '') : '');
+  const retUnitVal = item?.returnedUnit ?? (baseUnit === 'kg' || baseUnit === 'g' ? 'g' : baseUnit);
+
+  const unitOptions = ['g', 'kg', 'L', 'ml', 'un', 'cx', 'pct', 'fd', 'm'];
+  const genUnitSelect = (selected) => unitOptions.map(u => `<option value="${u}" ${selected === u ? 'selected' : ''}>${u}</option>`).join('');
 
   const row = document.createElement('div');
   row.className = 'event-item-row';
   row.innerHTML = `
-    <div class="form-group" style="margin:0">
-      <label style="font-size:0.75rem">Produto</label>
-      <select name="event-item-select" required>
-        <option value="">Selecione...</option>
-        ${itemOptions}
-      </select>
+    <div class="event-item-row-main">
+      <div class="form-group event-item-product">
+        <label>Produto / Material *</label>
+        <select name="event-item-select" required onchange="onEventItemProductChange(this)">
+          <option value="">Selecione...</option>
+          ${itemOptions}
+        </select>
+      </div>
+
+      <div class="form-group event-item-price">
+        <label>Preço Compra (R$)</label>
+        <input type="number" name="event-item-purchase-price" min="0" step="0.01" placeholder="Ex: 83,00" value="${purchasePriceVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
+      </div>
+
+      <div class="form-group event-item-pack">
+        <label title="Fator de Correção: R$ Unitário = Preço de Compra / Fator de Correção">Fator de Correção</label>
+        <div class="input-with-unit">
+          <input type="number" name="event-item-purchase-qty" min="0.001" step="any" placeholder="Ex: 6290" value="${purchaseQtyVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
+          <select name="event-item-purchase-unit" onchange="updateEventItemCalc(this.closest('.event-item-row'))">
+            ${genUnitSelect(purchaseUnitVal)}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group event-item-qty-group">
+        <label>Qtd. Levada *</label>
+        <div class="input-with-unit">
+          <input type="number" name="event-item-qty" required min="0.001" step="any" placeholder="Ex: 1" value="${qtyVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
+          <select name="event-item-qty-unit" onchange="updateEventItemCalc(this.closest('.event-item-row'))">
+            ${genUnitSelect(qtyUnitVal)}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group event-item-ret-group">
+        <label>Qtd. Voltou</label>
+        <div class="input-with-unit">
+          <input type="number" name="event-item-returned" min="0" step="any" placeholder="Ex: 250" value="${retVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
+          <select name="event-item-returned-unit" onchange="updateEventItemCalc(this.closest('.event-item-row'))">
+            ${genUnitSelect(retUnitVal)}
+          </select>
+        </div>
+      </div>
+
+      <button type="button" class="btn-icon btn-del-row" onclick="removeEventItemRow(this)" title="Remover item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+      </button>
     </div>
-    <div class="form-group" style="margin:0">
-      <label style="font-size:0.75rem">Qtd. Levada</label>
-      <input type="number" name="event-item-qty" min="0.01" step="0.01" placeholder="0" value="${item?.quantity||''}" required />
+    <div class="event-item-calc-footer">
+      <span class="event-item-unit-price"></span>
+      <span class="event-item-consumed-info"></span>
+      <span class="event-item-cost-info"></span>
     </div>
-    <div class="form-group" style="margin:0">
-      <label style="font-size:0.75rem">Qtd. Voltou</label>
-      <input type="number" name="event-item-returned" min="0" step="0.01" placeholder="0" value="${item?.returned||''}" />
-    </div>
-    <button type="button" class="icon-btn danger" onclick="this.parentElement.remove()" title="Remover" style="align-self:flex-end; margin-bottom:2px;">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-    </button>
   `;
   container.appendChild(row);
+  updateEventItemCalc(row);
 }
 
 function removeEventItemRow(btn) {
   btn.closest('.event-item-row').remove();
 }
 
+// ── Trello Tags & Labels ────────────────────────────────────
+function toggleTagPickerPopover(e) {
+  e?.stopPropagation();
+  const el = document.getElementById('trello-tag-picker');
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+function closeTagPickerPopover() {
+  const el = document.getElementById('trello-tag-picker');
+  if (el) el.style.display = 'none';
+}
+
+function selectTagColor(color, defaultName) {
+  const nameInput = document.getElementById('trello-custom-tag-name');
+  const name = (nameInput && nameInput.value.trim()) || defaultName;
+  addEventTag(name, color);
+  if (nameInput) nameInput.value = '';
+  closeTagPickerPopover();
+}
+
+function addCustomTagFromPicker() {
+  const nameInput = document.getElementById('trello-custom-tag-name');
+  const name = nameInput ? nameInput.value.trim() : '';
+  if (!name) return;
+  addEventTag(name, '#3b82f6');
+  nameInput.value = '';
+  closeTagPickerPopover();
+}
+
+function quickAddTag(name, color) {
+  addEventTag(name, color);
+  closeTagPickerPopover();
+}
+
+function addEventTag(name, color) {
+  if (currentEventTags.some(t => t.name.toLowerCase() === name.toLowerCase())) return;
+  currentEventTags.push({ id: 'tag_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4), name, color });
+  renderEventFormTags();
+}
+
+function removeEventFormTag(id) {
+  currentEventTags = currentEventTags.filter(t => t.id !== id);
+  renderEventFormTags();
+}
+
+function renderEventFormTags() {
+  const container = document.getElementById('event-form-tags-list');
+  if (!container) return;
+  if (!currentEventTags.length) {
+    container.innerHTML = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">Nenhuma etiqueta selecionada</span>`;
+    return;
+  }
+  container.innerHTML = currentEventTags.map(t => `
+    <span class="trello-tag" style="background:${t.color || '#3b82f6'};">
+      <span>${esc(t.name)}</span>
+      <span class="trello-tag-remove" onclick="removeEventFormTag('${t.id}')" title="Remover">&times;</span>
+    </span>
+  `).join('');
+}
+
+// ── Trello Members in Event ─────────────────────────────────
+function toggleMemberPickerPopover(e) {
+  e?.stopPropagation();
+  const el = document.getElementById('trello-member-picker');
+  if (el) {
+    const isClosed = el.style.display === 'none';
+    if (isClosed) {
+      renderMemberPickerList();
+      el.style.display = 'block';
+    } else {
+      el.style.display = 'none';
+    }
+  }
+}
+
+function closeMemberPickerPopover() {
+  const el = document.getElementById('trello-member-picker');
+  if (el) el.style.display = 'none';
+}
+
+function renderMemberPickerList() {
+  const listEl = document.getElementById('trello-member-picker-list');
+  if (!listEl) return;
+  if (!organizationMembers.length) {
+    listEl.innerHTML = `<p style="font-size:0.78rem; color:var(--text-muted); padding:4px;">Nenhum membro cadastrado na organização ainda. Adicione membros na aba Organização.</p>`;
+    return;
+  }
+  listEl.innerHTML = organizationMembers.map(m => {
+    const isAssigned = currentEventMembers.some(em => em.id === m.id || em.email === m.email);
+    return `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px 4px; cursor:pointer; font-size:0.8rem; border-bottom:1px solid var(--border-light);">
+        <input type="checkbox" ${isAssigned ? 'checked' : ''} onchange="toggleEventMemberAssignment('${m.id}', this.checked)" style="accent-color:var(--brown-dark);" />
+        <span class="trello-avatar" style="width:24px; height:24px; font-size:0.7rem;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+        <div style="display:flex; flex-direction:column; min-width:0;">
+          <strong style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--brown-dark);">${esc(m.name)}</strong>
+          <span style="font-size:0.7rem; color:var(--text-muted);">${esc(m.roleName || m.role || '')}</span>
+        </div>
+      </label>
+    `;
+  }).join('');
+}
+
+function toggleEventMemberAssignment(memberId, isChecked) {
+  const m = organizationMembers.find(mem => mem.id === memberId);
+  if (!m) return;
+  if (isChecked) {
+    if (!currentEventMembers.some(em => em.id === memberId)) {
+      currentEventMembers.push({ id: m.id, name: m.name, email: m.email, role: m.role || 'colaborador' });
+    }
+  } else {
+    currentEventMembers = currentEventMembers.filter(em => em.id !== memberId);
+  }
+  renderEventFormMembers();
+}
+
+function removeEventFormMember(id) {
+  currentEventMembers = currentEventMembers.filter(m => m.id !== id);
+  renderEventFormMembers();
+}
+
+function renderEventFormMembers() {
+  const container = document.getElementById('event-form-members-list');
+  if (!container) return;
+  if (!currentEventMembers.length) {
+    container.innerHTML = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">Nenhum membro atribuído</span>`;
+    return;
+  }
+  container.innerHTML = currentEventMembers.map(m => `
+    <span class="trello-member-chip">
+      <span class="trello-avatar" style="width:20px; height:20px; font-size:0.65rem; border:0;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+      <span>${esc(m.name)}</span>
+      <span class="trello-tag-remove" onclick="removeEventFormMember('${m.id}')" title="Desatribuir">&times;</span>
+    </span>
+  `).join('');
+}
+
+// ── Google Maps Integration ────────────────────────────────
+let locationDebounce = null;
+function onEventLocationInput(val) {
+  clearTimeout(locationDebounce);
+  locationDebounce = setTimeout(() => {
+    updateEventMap(val);
+  }, 400);
+}
+
+function updateEventMap(locationText) {
+  const mapContainer = document.getElementById('event-map-container');
+  const iframe = document.getElementById('event-map-iframe');
+  const gmapsBtn = document.getElementById('event-open-gmaps-btn');
+  if (!locationText || !locationText.trim()) {
+    if (mapContainer) mapContainer.style.display = 'none';
+    if (gmapsBtn) gmapsBtn.style.display = 'none';
+    return;
+  }
+  const query = encodeURIComponent(locationText.trim());
+  if (iframe) {
+    iframe.src = `https://maps.google.com/maps?q=${query}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+  }
+  if (mapContainer) mapContainer.style.display = 'block';
+  if (gmapsBtn) {
+    gmapsBtn.href = `https://www.google.com/maps/search/?api=1&query=${query}`;
+    gmapsBtn.style.display = 'inline-flex';
+  }
+}
+
+// ── Photos & Attachments (Trello Style) ─────────────────────
+function handleEventFileUpload(e) {
+  const files = e.target.files;
+  if (!files || !files.length) return;
+
+  for (const file of Array.from(files)) {
+    const isImage = file.type.startsWith('image/');
+    const reader = new FileReader();
+
+    reader.onload = function(evt) {
+      const dataUrl = evt.target.result;
+      const isFirst = currentEventAttachments.length === 0 && isImage;
+      const att = {
+        id: 'att_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        name: file.name,
+        size: formatFileSize(file.size),
+        type: file.type,
+        dataUrl: dataUrl,
+        isCover: isFirst
+      };
+      currentEventAttachments.push(att);
+      renderEventAttachmentsGrid();
+      updateCoverPreview();
+    };
+
+    reader.readAsDataURL(file);
+  }
+  e.target.value = '';
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+function setCoverAttachment(id) {
+  currentEventAttachments.forEach(a => {
+    a.isCover = (a.id === id);
+  });
+  renderEventAttachmentsGrid();
+  updateCoverPreview();
+}
+
+function removeEventAttachment(id) {
+  currentEventAttachments = currentEventAttachments.filter(a => a.id !== id);
+  renderEventAttachmentsGrid();
+  updateCoverPreview();
+}
+
+function removeEventCover() {
+  currentEventAttachments.forEach(a => a.isCover = false);
+  renderEventAttachmentsGrid();
+  updateCoverPreview();
+}
+
+function updateCoverPreview() {
+  const coverPreview = document.getElementById('event-modal-cover-preview');
+  if (!coverPreview) return;
+  const coverAtt = currentEventAttachments.find(a => a.isCover && a.dataUrl && a.type?.startsWith('image/'));
+  if (coverAtt) {
+    coverPreview.style.backgroundImage = `url(${coverAtt.dataUrl})`;
+    coverPreview.style.display = 'block';
+  } else {
+    coverPreview.style.backgroundImage = 'none';
+    coverPreview.style.display = 'none';
+  }
+}
+
+function renderEventAttachmentsGrid() {
+  const container = document.getElementById('event-attachments-grid');
+  if (!container) return;
+  if (!currentEventAttachments.length) {
+    container.innerHTML = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">Nenhuma foto ou anexo adicionado</span>`;
+    return;
+  }
+  container.innerHTML = currentEventAttachments.map(att => {
+    const isImg = att.type && att.type.startsWith('image/');
+    const thumbHtml = isImg
+      ? `<img src="${att.dataUrl}" class="trello-attachment-thumb" alt="${esc(att.name)}" />`
+      : `<div class="trello-attachment-thumb" style="display:flex; align-items:center; justify-content:center; font-size:1.2rem;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-1.42 1.42a2 2 0 0 0-2.83 0l-1.42-1.42a2 2 0 0 1 2.83-2.83z"/></svg></div>`;
+
+    return `
+      <div class="trello-attachment-card">
+        ${thumbHtml}
+        <div class="trello-attachment-info">
+          <div class="trello-attachment-name" title="${esc(att.name)}">${esc(att.name)}</div>
+          <div class="trello-attachment-size">${esc(att.size || '')} ${att.isCover ? '<span class="trello-cover-badge"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Capa</span>' : ''}</div>
+          <div class="trello-attachment-actions">
+            ${isImg && !att.isCover ? `<button type="button" class="btn btn-ghost btn-xs" onclick="setCoverAttachment('${att.id}')">Definir Capa</button>` : ''}
+            <a href="${att.dataUrl}" download="${esc(att.name)}" class="btn btn-ghost btn-xs" target="_blank">Baixar</a>
+            <button type="button" class="btn btn-ghost btn-xs danger" onclick="removeEventAttachment('${att.id}')" style="color:var(--alert-red);">&times;</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── Event Modal Management ─────────────────────────────────
+function openEventModal(id) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para criar eventos.', 'warning');
+    return;
+  }
+  document.getElementById('event-form').reset();
+  document.getElementById('event-id').value = '';
+  document.getElementById('event-modal-title').textContent = 'Novo Evento';
+  document.getElementById('event-items-list').innerHTML = '';
+  document.getElementById('event-date').value = new Date().toISOString().split('T')[0];
+
+  currentEventTags = [];
+  currentEventMembers = [];
+  currentEventAttachments = [];
+
+  renderEventFormTags();
+  renderEventFormMembers();
+  renderEventAttachmentsGrid();
+  updateCoverPreview();
+  updateEventMap('');
+
+  addEventItemRow();
+  openModal('event-modal');
+}
+
 function editEvent(id) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para editar eventos.', 'warning');
+    return;
+  }
   const ev = events.find(e => e.id === id);
   if (!ev) return;
   document.getElementById('event-id').value = id;
   document.getElementById('event-name').value = ev.name;
   document.getElementById('event-date').value = ev.date;
   document.getElementById('event-responsible').value = ev.responsible || '';
+  document.getElementById('event-location').value = ev.location || '';
+  document.getElementById('event-station').value = ev.station || '';
   document.getElementById('event-notes').value = ev.notes || '';
   document.getElementById('event-items-list').innerHTML = '';
+
+  currentEventTags = Array.isArray(ev.tags) ? [...ev.tags] : [];
+  currentEventMembers = Array.isArray(ev.members) ? [...ev.members] : [];
+  currentEventAttachments = Array.isArray(ev.attachments) ? [...ev.attachments] : [];
+
+  renderEventFormTags();
+  renderEventFormMembers();
+  renderEventAttachmentsGrid();
+  updateCoverPreview();
+  updateEventMap(ev.location || '');
+
   (ev.items || []).forEach(item => addEventItemRow(item));
   document.getElementById('event-modal-title').textContent = 'Editar Evento';
   openModal('event-modal');
@@ -799,50 +2954,197 @@ function editEvent(id) {
 
 async function saveEvent(e) {
   e.preventDefault();
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para salvar eventos.', 'error');
+    return;
+  }
   const id = document.getElementById('event-id').value;
   const name = document.getElementById('event-name').value.trim();
   const date = document.getElementById('event-date').value;
   const responsible = document.getElementById('event-responsible').value.trim();
+  const location = document.getElementById('event-location').value.trim();
+  const station = document.getElementById('event-station').value.trim();
   const notes = document.getElementById('event-notes').value.trim();
 
-  // Collect items
   const rows = document.querySelectorAll('#event-items-list .event-item-row');
   const eventItems = [];
   for (const row of rows) {
-    const itemId  = row.querySelector('[name="event-item-select"]').value;
-    const qty     = parseFloat(row.querySelector('[name="event-item-qty"]').value);
-    const returned= parseFloat(row.querySelector('[name="event-item-returned"]').value) || 0;
-    if (itemId && qty > 0) {
+    const itemId        = row.querySelector('[name="event-item-select"]').value;
+    const purchasePrice = parseFloat(row.querySelector('[name="event-item-purchase-price"]')?.value) || 0;
+    const purchaseQty   = parseFloat(row.querySelector('[name="event-item-purchase-qty"]')?.value) || 0;
+    const purchaseUnit  = row.querySelector('[name="event-item-purchase-unit"]')?.value || 'un';
+
+    const qtyRaw        = parseFloat(row.querySelector('[name="event-item-qty"]').value) || 0;
+    const qtyUnit       = row.querySelector('[name="event-item-qty-unit"]')?.value || purchaseUnit;
+
+    const retRaw        = parseFloat(row.querySelector('[name="event-item-returned"]').value) || 0;
+    const retUnit       = row.querySelector('[name="event-item-returned-unit"]')?.value || purchaseUnit;
+
+    if (itemId && qtyRaw > 0) {
       const itemObj = items.find(i => i.id === itemId);
-      eventItems.push({ itemId, quantity: qty, returned, itemName: itemObj?.name || '' });
+      const baseUnit = itemObj?.unit || purchaseUnit;
+      const unitPrice = (purchasePrice > 0 && purchaseQty > 0) ? (purchasePrice / purchaseQty) : null;
+
+      const qtyBase = convertUnits(qtyRaw, qtyUnit, baseUnit);
+      const retBase = convertUnits(retRaw, retUnit, baseUnit);
+      const consumedBase = Math.max(0, qtyBase - retBase);
+
+      const levadaInPack = convertUnits(qtyRaw, qtyUnit, purchaseUnit);
+      const voltouInPack = convertUnits(retRaw, retUnit, purchaseUnit);
+      const consumedInPack = Math.max(0, levadaInPack - voltouInPack);
+      const totalCost = unitPrice ? (consumedInPack * unitPrice) : null;
+
+      eventItems.push({
+        itemId,
+        itemName: itemObj?.name || '',
+        category: itemObj?.category || '',
+        purchasePrice: purchasePrice || null,
+        purchaseQty: purchaseQty || null,
+        purchaseUnit: purchaseUnit,
+        unitPrice: unitPrice,
+        quantity: qtyBase,
+        qtyRaw: qtyRaw,
+        qtyUnit: qtyUnit,
+        returned: retBase,
+        returnedRaw: retRaw,
+        returnedUnit: retUnit,
+        consumed: consumedBase,
+        totalCost: totalCost
+      });
     }
   }
 
   const token = id ? (events.find(ev=>ev.id===id)?.token || genToken()) : genToken();
-  const data = { name, date, responsible, notes, items: eventItems, token, status: 'open', updatedAt: serverTimestamp() };
+  const coverAtt = currentEventAttachments.find(a => a.isCover);
+  const coverUrl = coverAtt ? coverAtt.dataUrl : (currentEventAttachments.find(a => a.type?.startsWith('image/'))?.dataUrl || '');
+
+  const data = {
+    name,
+    date,
+    responsible,
+    location,
+    station,
+    notes,
+    items: eventItems,
+    tags: currentEventTags,
+    members: currentEventMembers,
+    attachments: currentEventAttachments,
+    coverUrl: coverUrl,
+    token,
+    status: id ? (events.find(ev=>ev.id===id)?.status || 'open') : 'open',
+    updatedAt: serverTimestamp()
+  };
 
   try {
+    let savedEventId = id;
+
     if (id) {
-      await updateDoc(doc(db, 'events', id), data);
-      toast('Evento atualizado!', 'success');
+      await updateDoc(orgDoc('events', id), data);
+      toast('Evento atualizado com sucesso!', 'success');
     } else {
       data.createdAt = serverTimestamp();
-      await addDoc(collection(db, 'events'), data);
-      toast('Evento criado!', 'success');
+      const docRef = await addDoc(orgCol('events'), data);
+      savedEventId = docRef.id;
+      toast('Evento criado no estilo Trello!', 'success');
     }
+
+    await syncPatrimonioForEvent(savedEventId, data);
     await loadEvents();
+    await loadAssets();
     closeModal('event-modal');
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'patrimonio') renderPatrimonio();
   } catch(err) {
     toast('Erro ao salvar evento: ' + err.message, 'error');
   }
 }
 
+async function syncPatrimonioForEvent(eventId, eventData) {
+  if (!eventId) return;
+
+  const desiredByItem = new Map();
+
+  (eventData.items || []).forEach(eventItem => {
+    const stockItem = items.find(i => i.id === eventItem.itemId);
+    if ((stockItem?.category || eventItem.category || '').toLowerCase() !== 'equipamentos') return;
+
+    const unit = stockItem?.unit || eventItem.qtyUnit || 'un';
+    if (unit !== 'un') return;
+
+    const qtyOut = Math.max(0, Math.round((eventItem.quantity || 0) - (eventItem.returned || 0)));
+    if (!qtyOut) return;
+
+    desiredByItem.set(eventItem.itemId, (desiredByItem.get(eventItem.itemId) || 0) + qtyOut);
+  });
+
+  const eventAssetUpdates = [];
+  const assetsByItem = new Map();
+
+  assets.forEach(asset => {
+    if (!assetsByItem.has(asset.itemId)) assetsByItem.set(asset.itemId, []);
+    assetsByItem.get(asset.itemId).push(asset);
+  });
+
+  for (const asset of assets.filter(a => a.currentEventId === eventId)) {
+    const desiredQty = desiredByItem.get(asset.itemId) || 0;
+    const assignedForItem = assets
+      .filter(a => a.currentEventId === eventId && a.itemId === asset.itemId)
+      .sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'pt-BR'));
+    const keepIds = new Set(assignedForItem.slice(0, desiredQty).map(a => a.id));
+
+    if (!keepIds.has(asset.id)) {
+      eventAssetUpdates.push(updateDoc(orgDoc('assets', asset.id), {
+        status: 'available',
+        currentEventId: null,
+        currentResponsibleId: null,
+        currentResponsibleName: null,
+        updatedAt: serverTimestamp()
+      }));
+    }
+  }
+
+  for (const [itemId, desiredQty] of desiredByItem.entries()) {
+    const assigned = (assetsByItem.get(itemId) || []).filter(a => a.currentEventId === eventId);
+    const missingQty = desiredQty - assigned.length;
+    if (missingQty <= 0) continue;
+
+    const available = (assetsByItem.get(itemId) || [])
+      .filter(a => a.status !== 'in_event' && !a.currentEventId)
+      .sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'pt-BR'))
+      .slice(0, missingQty);
+
+    available.forEach(asset => {
+      eventAssetUpdates.push(updateDoc(orgDoc('assets', asset.id), {
+        status: 'in_event',
+        currentEventId: eventId,
+        currentResponsibleId: eventData.responsible ? `event:${eventData.responsible}` : null,
+        currentResponsibleName: eventData.responsible || null,
+        updatedAt: serverTimestamp()
+      }));
+    });
+
+    if (available.length < missingQty) {
+      const stockItem = items.find(i => i.id === itemId);
+      toast(`Patrimônio: faltam ${missingQty - available.length} ativo(s) disponível(is) de ${stockItem?.name || 'equipamento'} para vincular ao evento.`, 'warning');
+    }
+  }
+
+  if (eventAssetUpdates.length) {
+    await Promise.all(eventAssetUpdates);
+  }
+}
+
 async function deleteEvent(id) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para excluir eventos.', 'error');
+    return;
+  }
   if (!confirm('Deseja excluir este evento?')) return;
   try {
-    await deleteDoc(doc(db, 'events', id));
+    await deleteDoc(orgDoc('events', id));
     await loadEvents();
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
@@ -852,57 +3154,704 @@ async function deleteEvent(id) {
   }
 }
 
+
+// ============================================================
+// EXCEL IMPORT & EXPORT SYSTEM (.xlsx / .xls / .csv)
+// ============================================================
+let excelParsedRows = [];
+let excelImportTargetModal = false;
+
+function openImportExcelModal(targetExistingModal = false) {
+  excelImportTargetModal = !!targetExistingModal;
+  excelParsedRows = [];
+
+  const fileInput = document.getElementById('excel-file-input');
+  if (fileInput) fileInput.value = '';
+
+  const badge = document.getElementById('excel-file-badge');
+  if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
+
+  const parsedSection = document.getElementById('excel-parsed-section');
+  if (parsedSection) parsedSection.style.display = 'none';
+
+  const dateInput = document.getElementById('import-event-date');
+  if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+
+  const nameInput = document.getElementById('import-event-name');
+  if (nameInput) nameInput.value = '';
+
+  const respInput = document.getElementById('import-event-responsible');
+  if (respInput) respInput.value = (auth?.currentUser?.displayName || auth?.currentUser?.email?.split('@')[0] || 'Administrador');
+
+  const locInput = document.getElementById('import-event-location');
+  if (locInput) locInput.value = '';
+
+  const stnInput = document.getElementById('import-event-station');
+  if (stnInput) stnInput.value = '';
+
+  const importBtn = document.getElementById('excel-import-btn');
+  if (importBtn) {
+    importBtn.disabled = true;
+    importBtn.innerHTML = excelImportTargetModal
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg> Inserir Itens no Evento Aberto`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg> Confirmar e Criar Evento`;
+  }
+
+  // Setup drag & drop listeners once
+  const dropzone = document.getElementById('excel-dropzone');
+  if (dropzone && !dropzone._dragBound) {
+    dropzone._dragBound = true;
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('dragover');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        processExcelFile(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  openModal('import-excel-modal');
+}
+
+function closeImportExcelModal() {
+  closeModal('import-excel-modal');
+}
+
+function handleExcelFileSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (file) processExcelFile(file);
+}
+
+function processExcelFile(file) {
+  if (!window.XLSX) {
+    toast('Biblioteca Excel (SheetJS) não carregada. Verifique sua conexão.', 'error');
+    return;
+  }
+
+  const badge = document.getElementById('excel-file-badge');
+  if (badge) {
+    badge.style.display = 'inline-flex';
+    badge.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ${esc(file.name)} (${(file.size / 1024).toFixed(1)} KB)`;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+      if (!rawRows || rawRows.length < 2) {
+        toast('A planilha parece estar vazia ou sem cabeçalhos.', 'warning');
+        return;
+      }
+
+      // Analyze header row
+      let headerRowIdx = 0;
+      for (let r = 0; r < Math.min(rawRows.length, 5); r++) {
+        const rowTexts = (rawRows[r] || []).map(c => String(c).toLowerCase().trim());
+        if (rowTexts.some(t => t.includes('material') || t.includes('produto') || t.includes('item') || t.includes('fator'))) {
+          headerRowIdx = r;
+          break;
+        }
+      }
+
+      const headers = (rawRows[headerRowIdx] || []).map(c => String(c).toLowerCase().trim());
+      let colMat = headers.findIndex(h => h.includes('material') || h.includes('produto') || h.includes('item') || h.includes('nome') || h.includes('descricao') || h.includes('descrição'));
+      let colUnit = headers.findIndex(h => h.includes('unidade') || h.includes('unid') || h.includes('und') || h.includes('un') || h.includes('medida'));
+      let colPrice = headers.findIndex(h => h.includes('preço') || h.includes('preco') || h.includes('compra') || h.includes('valor'));
+      let colFactor = headers.findIndex(h => h.includes('fator') || h.includes('correção') || h.includes('correcao') || h.includes('embalagem'));
+      let colQty = headers.findIndex(h => h.includes('quantidade') || h.includes('qtd') || h.includes('levada') || h.includes('total'));
+
+      // Fallbacks if columns weren't found by name
+      if (colMat === -1) colMat = 0;
+      if (colUnit === -1) colUnit = 1;
+      if (colPrice === -1) colPrice = 2;
+      if (colFactor === -1) colFactor = 3;
+
+      excelParsedRows = [];
+      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        if (!row || !row[colMat]) continue;
+
+        const name = String(row[colMat]).trim();
+        if (!name || name.toLowerCase().startsWith('total')) continue;
+
+        let unit = colUnit >= 0 && row[colUnit] ? String(row[colUnit]).trim() : 'un';
+        let uNorm = unit.toLowerCase();
+        if (uNorm in {'und':1, 'unidade':1}) unit = 'un';
+        else if (uNorm in {'ml':1, 'mililitro':1}) unit = 'ml';
+        else if (uNorm in {'g':1, 'grama':1, 'gramas':1}) unit = 'g';
+        else if (uNorm in {'kg':1, 'quilo':1}) unit = 'kg';
+        else if (uNorm in {'l':1, 'litro':1}) unit = 'L';
+
+        let price = 0;
+        if (colPrice >= 0 && row[colPrice] !== '') {
+          price = parseFloat(String(row[colPrice]).replace(/[^\d.-]/g, '').replace(',', '.')) || 0;
+        }
+
+        let factor = 1;
+        if (colFactor >= 0 && row[colFactor] !== '') {
+          factor = parseFloat(String(row[colFactor]).replace(/[^\d.-]/g, '').replace(',', '.')) || 1;
+        }
+        if (factor <= 0) factor = 1;
+
+        // Try catalog lookup if price or factor are missing
+        const catLookup = lookupSpreadsheetData(name);
+        if (price === 0 && catLookup) price = catLookup.purchasePrice;
+        if (factor === 1 && catLookup && catLookup.purchaseQty > 1) factor = catLookup.purchaseQty;
+        if (!unit && catLookup) unit = catLookup.purchaseUnit;
+
+        let qty = 1;
+        if (colQty >= 0 && row[colQty] !== '' && colQty !== colPrice && colQty !== colFactor) {
+          const parsedQty = parseFloat(String(row[colQty]).replace(/[^\d.-]/g, '').replace(',', '.'));
+          if (!isNaN(parsedQty) && parsedQty > 0) qty = parsedQty;
+        }
+
+        const unitCost = factor > 0 ? (price / factor) : price;
+        const totalCost = qty * unitCost;
+
+        excelParsedRows.push({
+          selected: true,
+          name,
+          unit,
+          price,
+          factor,
+          unitCost,
+          qty,
+          totalCost
+        });
+      }
+
+      if (excelParsedRows.length === 0) {
+        toast('Nenhum item válido identificado na planilha.', 'warning');
+        return;
+      }
+
+      // Populate form defaults
+      const cleanFileName = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, ' ');
+      const nameInput = document.getElementById('import-event-name');
+      if (nameInput && !nameInput.value) {
+        nameInput.value = `Evento ${cleanFileName}`;
+      }
+
+      renderExcelPreviewTable();
+
+      const parsedSection = document.getElementById('excel-parsed-section');
+      if (parsedSection) parsedSection.style.display = 'block';
+
+      const importBtn = document.getElementById('excel-import-btn');
+      if (importBtn) importBtn.disabled = false;
+
+      toast(`Identificados ${excelParsedRows.length} materiais com sucesso!`, 'success');
+    } catch(err) {
+      console.error('[estoque-me] erro ao ler excel:', err);
+      toast('Erro ao processar planilha: ' + err.message, 'error');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderExcelPreviewTable() {
+  const tbody = document.getElementById('excel-preview-tbody');
+  const countBadge = document.getElementById('excel-parsed-count');
+  const totalCostEl = document.getElementById('excel-preview-total-cost');
+  if (!tbody) return;
+
+  if (countBadge) countBadge.textContent = `${excelParsedRows.length} itens`;
+
+  let grandTotal = 0;
+  tbody.innerHTML = excelParsedRows.map((item, idx) => {
+    const itemCost = item.selected ? (item.qty * item.unitCost) : 0;
+    grandTotal += itemCost;
+
+    return `
+      <tr style="${item.selected ? '' : 'opacity:0.5; background:var(--cream);'}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleExcelPreviewRow(${idx}, this.checked)" />
+        </td>
+        <td>
+          <strong>${esc(item.name)}</strong>
+        </td>
+        <td>
+          <span class="badge badge-pending" style="font-size:0.75rem;">${esc(item.unit)}</span>
+        </td>
+        <td>
+          ${formatCurrency(item.price)}
+        </td>
+        <td>
+          <span style="font-weight:700; color:var(--brown-mid);">${formatNum(item.factor)}</span>
+        </td>
+        <td style="color:var(--text-muted); font-size:0.85rem;">
+          ${formatCurrency(item.unitCost)}/${esc(item.unit)}
+        </td>
+        <td>
+          <input type="number" min="0.01" step="any" value="${item.qty}"
+            style="width:90px; padding:4px 8px; border:1px solid var(--border); border-radius:4px; font-weight:700;"
+            oninput="updateExcelPreviewQty(${idx}, this.value)" />
+        </td>
+        <td style="text-align:right; font-weight:700; color:var(--brown-dark);">
+          ${formatCurrency(itemCost)}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  if (totalCostEl) totalCostEl.textContent = formatCurrency(grandTotal);
+}
+
+function toggleExcelPreviewRow(idx, checked) {
+  if (excelParsedRows[idx]) {
+    excelParsedRows[idx].selected = checked;
+    renderExcelPreviewTable();
+  }
+}
+
+function toggleExcelPreviewSelectAll(checked) {
+  excelParsedRows.forEach(r => r.selected = checked);
+  renderExcelPreviewTable();
+}
+
+function updateExcelPreviewQty(idx, val) {
+  const qty = parseFloat(val) || 0;
+  if (excelParsedRows[idx]) {
+    excelParsedRows[idx].qty = qty;
+    excelParsedRows[idx].totalCost = qty * excelParsedRows[idx].unitCost;
+    
+    // Quick update total cost without redrawing whole table
+    let grandTotal = 0;
+    excelParsedRows.forEach(r => {
+      if (r.selected) grandTotal += (r.qty * r.unitCost);
+    });
+    const totalCostEl = document.getElementById('excel-preview-total-cost');
+    if (totalCostEl) totalCostEl.textContent = formatCurrency(grandTotal);
+  }
+}
+
+async function confirmImportExcel() {
+  const selectedItems = excelParsedRows.filter(r => r.selected);
+  if (!selectedItems.length) {
+    toast('Selecione pelo menos um item da planilha para importar.', 'warning');
+    return;
+  }
+
+  const syncInventory = document.getElementById('excel-sync-inventory')?.checked ?? true;
+
+  try {
+    // 1. Sincronizar itens com catálogo se necessário
+    if (syncInventory) {
+      for (const row of selectedItems) {
+        const cleanName = row.name.toLowerCase().trim();
+        let existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
+        if (!existing) {
+          const newItemData = {
+            name: row.name,
+            category: 'Insumos de Evento',
+            unit: row.unit || 'un',
+            quantity: 0,
+            minStock: 5,
+            lastPrice: row.price || 0,
+            notes: `Cadastrado via importação de Excel (Fator: ${row.factor})`,
+            createdAt: serverTimestamp()
+          };
+          const docRef = await addDoc(orgCol('items'), newItemData);
+          const createdItem = { id: docRef.id, ...newItemData };
+          items.push(createdItem);
+          row.itemId = docRef.id;
+        } else {
+          row.itemId = existing.id;
+        }
+      }
+    } else {
+      // Just match existing or leave id undefined
+      for (const row of selectedItems) {
+        const cleanName = row.name.toLowerCase().trim();
+        const existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
+        row.itemId = existing ? existing.id : '';
+      }
+    }
+
+    // 2. Se o modal aberto for o de edição de evento atual, apenas injeta as linhas no evento
+    if (excelImportTargetModal) {
+      selectedItems.forEach(row => {
+        addEventItemRow({
+          itemId: row.itemId,
+          itemName: row.name,
+          purchasePrice: row.price,
+          purchaseQty: row.factor,
+          purchaseUnit: row.unit,
+          qtyRaw: row.qty,
+          qtyUnit: row.unit,
+          returnedRaw: '',
+          returnedUnit: row.unit
+        });
+      });
+      closeImportExcelModal();
+      toast(`${selectedItems.length} materiais inseridos no formulário do evento!`, 'success');
+      return;
+    }
+
+    // 3. Caso padrão: Criar um novo evento completo a partir do Excel
+    const eventName = (document.getElementById('import-event-name')?.value || 'Evento Importado').trim();
+    const eventDate = document.getElementById('import-event-date')?.value || new Date().toISOString().split('T')[0];
+    const eventResp = (document.getElementById('import-event-responsible')?.value || 'Responsável').trim();
+    const eventLoc  = (document.getElementById('import-event-location')?.value || '').trim();
+    const eventStn  = (document.getElementById('import-event-station')?.value || '').trim();
+
+    const eventItems = selectedItems.map(row => {
+      const uPrice = row.unitCost || (row.factor > 0 ? (row.price / row.factor) : row.price);
+      return {
+        itemId: row.itemId || '',
+        itemName: row.name,
+        category: 'Insumos de Evento',
+        purchasePrice: row.price,
+        purchaseQty: row.factor,
+        purchaseUnit: row.unit,
+        unitPrice: uPrice,
+        quantity: row.qty,
+        qtyRaw: row.qty,
+        qtyUnit: row.unit,
+        returned: 0,
+        returnedRaw: 0,
+        returnedUnit: row.unit,
+        consumed: row.qty,
+        totalCost: row.qty * uPrice
+      };
+    });
+
+    const newEventData = {
+      name: eventName,
+      date: eventDate,
+      responsible: eventResp,
+      location: eventLoc,
+      station: eventStn,
+      notes: `Evento importado de planilha Excel com ${eventItems.length} itens.`,
+      items: eventItems,
+      tags: [{ name: 'Excel', color: '#22c55e' }],
+      members: [],
+      attachments: [],
+      coverUrl: '',
+      token: genToken(),
+      status: 'open',
+      createdAt: serverTimestamp()
+    };
+
+    const docRef = await addDoc(orgCol('events'), newEventData);
+    await loadEvents();
+    closeImportExcelModal();
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+
+    toast(`Evento "${eventName}" criado com sucesso com ${eventItems.length} itens!`, 'success');
+  } catch(err) {
+    console.error('[estoque-me] erro ao importar excel:', err);
+    toast('Erro ao importar itens: ' + err.message, 'error');
+  }
+}
+
+// ── Export Events to Excel (.xlsx) ──────────────────────────
+function exportEventsExcel() {
+  if (!window.XLSX) {
+    toast('Biblioteca Excel (SheetJS) não carregada.', 'error');
+    return;
+  }
+  try {
+    const wb = XLSX.utils.book_new();
+
+    // 1. Resumo de Eventos
+    const eventsData = [
+      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Local / Endereço', 'Estação / Ponto', 'Responsável', 'Qtd. Itens', 'Custo Total Estimado (R$)', 'Observações']
+    ];
+    events.forEach(ev => {
+      const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
+      eventsData.push([
+        ev.id || '',
+        ev.name || '',
+        formatDate(ev.date) || '',
+        statusLabel(ev.status) || '',
+        ev.location || '',
+        ev.station || '',
+        ev.responsible || '',
+        (ev.items || []).length,
+        totalCost ? Number(totalCost.toFixed(2)) : 0,
+        ev.notes || ''
+      ]);
+    });
+    const wsEvents = XLSX.utils.aoa_to_sheet(eventsData);
+    XLSX.utils.book_append_sheet(wb, wsEvents, 'Eventos');
+
+    // 2. Itens e Consumo Detalhado de Todos os Eventos
+    const itemsData = [
+      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Material / Insumo', 'Categoria', 'Unidade', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário [=Preço/Fator]', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo Total R$']
+    ];
+    events.forEach(ev => {
+      (ev.items || []).forEach(it => {
+        const catItem = items.find(i => i.id === it.itemId);
+        const matName = catItem?.name || it.itemName || 'Item';
+        const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
+        const levada = it.qtyRaw ?? it.quantity ?? 0;
+        const voltou = it.returnedRaw ?? it.returned ?? 0;
+        const consumido = Math.max(0, levada - voltou);
+        const custo = it.totalCost || (uPrice ? (consumido * uPrice) : 0);
+
+        itemsData.push([
+          ev.id || '',
+          ev.name || '',
+          formatDate(ev.date) || '',
+          statusLabel(ev.status) || '',
+          matName,
+          catItem?.category || it.category || '',
+          it.purchaseUnit || catItem?.unit || 'un',
+          it.purchasePrice ? Number(it.purchasePrice.toFixed(2)) : '',
+          it.purchaseQty ? Number(it.purchaseQty) : '',
+          uPrice ? Number(uPrice.toFixed(6)) : '',
+          Number(levada),
+          Number(voltou),
+          Number(consumido),
+          custo ? Number(custo.toFixed(2)) : 0
+        ]);
+      });
+    });
+    const wsItems = XLSX.utils.aoa_to_sheet(itemsData);
+    XLSX.utils.book_append_sheet(wb, wsItems, 'Materiais e Consumo');
+
+    // 3. Catálogo de Materiais e Fatores de Correção
+    const catalogData = [
+      ['Material', 'Unidade de Medida', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário [=C/D]']
+    ];
+    for (const [key, val] of Object.entries(SPREADSHEET_CATALOG)) {
+      catalogData.push([
+        key.toUpperCase(),
+        val.purchaseUnit || val.baseUnit || 'un',
+        val.purchasePrice ? Number(val.purchasePrice.toFixed(2)) : 0,
+        val.purchaseQty ? Number(val.purchaseQty) : 1,
+        val.unitPrice ? Number(val.unitPrice.toFixed(6)) : 0
+      ]);
+    }
+    const wsCatalog = XLSX.utils.aoa_to_sheet(catalogData);
+    XLSX.utils.book_append_sheet(wb, wsCatalog, 'Tabela Fatores');
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(wb, `Relatorio_Eventos_Estoque_${todayStr}.xlsx`);
+    toast('Relatório Excel gerado com sucesso!', 'success');
+  } catch(err) {
+    console.error('[estoque-me] erro ao exportar excel:', err);
+    toast('Erro ao exportar Excel: ' + err.message, 'error');
+  }
+}
+
+function exportSingleEventExcel(eventId) {
+  const ev = events.find(e => e.id === eventId);
+  if (!ev) return;
+  if (!window.XLSX) {
+    toast('Biblioteca Excel (SheetJS) não carregada.', 'error');
+    return;
+  }
+  try {
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      ['RELATÓRIO DE EVENTO — ESTOQUE ITINERANTE'],
+      ['Nome do Evento:', ev.name || '—'],
+      ['Data:', formatDate(ev.date) || '—'],
+      ['Status:', statusLabel(ev.status) || '—'],
+      ['Responsável:', ev.responsible || '—'],
+      ['Local:', ev.location || '—'],
+      ['Estação:', ev.station || '—'],
+      ['Observações:', ev.notes || '—'],
+      [],
+      ['ITENS LEVADOS E CONSUMO:'],
+      ['Material / Insumo', 'Categoria', 'Unidade', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo Total (R$)']
+    ];
+
+    let totalCusto = 0;
+    (ev.items || []).forEach(it => {
+      const catItem = items.find(i => i.id === it.itemId);
+      const matName = catItem?.name || it.itemName || 'Item';
+      const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
+      const levada = it.qtyRaw ?? it.quantity ?? 0;
+      const voltou = it.returnedRaw ?? it.returned ?? 0;
+      const consumido = Math.max(0, levada - voltou);
+      const custo = it.totalCost || (uPrice ? (consumido * uPrice) : 0);
+      totalCusto += (custo || 0);
+
+      rows.push([
+        matName,
+        catItem?.category || it.category || '',
+        it.purchaseUnit || catItem?.unit || 'un',
+        it.purchasePrice ? Number(it.purchasePrice.toFixed(2)) : '',
+        it.purchaseQty ? Number(it.purchaseQty) : '',
+        uPrice ? Number(uPrice.toFixed(6)) : '',
+        Number(levada),
+        Number(voltou),
+        Number(consumido),
+        custo ? Number(custo.toFixed(2)) : 0
+      ]);
+    });
+
+    rows.push([]);
+    rows.push(['', '', '', '', '', '', '', '', 'CUSTO TOTAL DO EVENTO (R$):', Number(totalCusto.toFixed(2))]);
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'Evento');
+
+    const safeName = (ev.name || 'Evento').replace(/[^a-zA-Z0-9_-]/g, '_');
+    XLSX.writeFile(wb, `Evento_${safeName}_${ev.date || 'relatorio'}.xlsx`);
+    toast(`Planilha do evento "${ev.name}" exportada com sucesso!`, 'success');
+  } catch(err) {
+    console.error('[estoque-me] erro ao exportar planilha:', err);
+    toast('Erro ao exportar planilha: ' + err.message, 'error');
+  }
+}
+
+
 function renderEvents() {
-  const filter = document.getElementById('event-status-filter').value;
-  let filtered = events.filter(e => !filter || e.status === filter);
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  const canManageEvents = isAdm || hasPermission('events_manage');
+  const statusFilter = document.getElementById('event-status-filter')?.value || '';
+  const searchFilter = (document.getElementById('event-search')?.value || '').toLowerCase().trim();
+  const tagFilter = document.getElementById('event-tag-filter')?.value || '';
+  const memberFilter = document.getElementById('event-member-filter')?.value || '';
+
+  // Update tag filter dropdown options
+  const tagSelect = document.getElementById('event-tag-filter');
+  if (tagSelect) {
+    const allTags = new Map();
+    events.forEach(ev => {
+      (ev.tags || []).forEach(t => allTags.set(t.name, t));
+    });
+    const currentVal = tagSelect.value;
+    tagSelect.innerHTML = `<option value="">Todas as etiquetas</option>` +
+      Array.from(allTags.values()).map(t => `<option value="${esc(t.name)}" ${currentVal === t.name ? 'selected' : ''}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2.83 13.41"/></svg> ${esc(t.name)}</option>`).join('');
+  }
+
+  // Update member filter dropdown options
+  const memberSelect = document.getElementById('event-member-filter');
+  if (memberSelect) {
+    const currentMemVal = memberSelect.value;
+    memberSelect.innerHTML = `<option value="">Todos os membros</option>` +
+      organizationMembers.map(m => `<option value="${esc(m.name)}" ${currentMemVal === m.name ? 'selected' : ''}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${esc(m.name)}</option>`).join('');
+  }
+
+  let filtered = events.filter(e => {
+    if (statusFilter && e.status !== statusFilter) return false;
+    if (searchFilter) {
+      const matchName = (e.name || '').toLowerCase().includes(searchFilter);
+      const matchLoc = (e.location || '').toLowerCase().includes(searchFilter);
+      const matchResp = (e.responsible || '').toLowerCase().includes(searchFilter);
+      const matchTags = (e.tags || []).some(t => t.name.toLowerCase().includes(searchFilter));
+      if (!matchName && !matchLoc && !matchResp && !matchTags) return false;
+    }
+    if (tagFilter) {
+      const hasTag = (e.tags || []).some(t => t.name === tagFilter);
+      if (!hasTag) return false;
+    }
+    if (memberFilter) {
+      const hasMember = (e.members || []).some(m => m.name === memberFilter) || e.responsible === memberFilter;
+      if (!hasMember) return false;
+    }
+    return true;
+  });
 
   const container = document.getElementById('events-list');
+  if (!container) return;
+
   if (!filtered.length) {
     container.innerHTML = `
       <div class="empty-card">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <p>Nenhum evento encontrado</p>
-        <button class="btn btn-primary btn-sm" onclick="openEventModal()">Criar evento</button>
+        ${canManageEvents ? `<button class="btn btn-primary btn-sm" onclick="openEventModal()">Criar evento</button>` : ''}
       </div>`;
     updateBatchActionBar();
     return;
   }
 
-  container.innerHTML = filtered.map(ev => `
-    <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
-      <div class="event-card-header">
-        <div style="display:flex; align-items:flex-start; gap:10px;">
-          ${ev.status !== 'closed' ? `
-            <input type="checkbox" class="event-select-cb" value="${ev.id}"
-              ${selectedEventIds.has(ev.id) ? 'checked' : ''}
-              onchange="toggleEventSelection('${ev.id}', this.checked)"
-              title="Selecionar para baixa em lote"
-              style="width:18px; height:18px; cursor:pointer; accent-color:var(--brown-mid); margin-top:2px;" />
-          ` : ''}
-          <div>
-            <div class="event-card-title">${esc(ev.name)}</div>
-            <div class="event-card-date">${formatDate(ev.date)}</div>
+  const linkIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:middle;margin-right:3px"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>`;
+  const pinIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:middle;margin-right:2px"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+  const attachIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:middle;margin-right:2px"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
+  const boxIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:middle;margin-right:2px"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>`;
+  const msgIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:middle;margin-right:4px"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`;
+
+  container.innerHTML = filtered.map(ev => {
+    const coverUrl = ev.coverUrl || (ev.attachments || []).find(a => a.isCover)?.dataUrl || (ev.attachments || []).find(a => a.type?.startsWith('image/'))?.dataUrl;
+    const coverHtml = coverUrl
+      ? `<div class="trello-card-cover" style="background-image:url(${coverUrl});"></div>`
+      : '';
+
+    const tagsHtml = (ev.tags && ev.tags.length)
+      ? `<div class="trello-tags-container" style="margin-bottom:6px;">
+          ${ev.tags.map(t => `<span class="trello-tag" style="background:${t.color || '#3b82f6'};">${esc(t.name)}</span>`).join('')}
+         </div>`
+      : '';
+
+    const members = ev.members || [];
+    const membersAvatarsHtml = members.length
+      ? `<div class="trello-avatar-stack" title="${members.map(m => esc(m.name)).join(', ')}">
+          ${members.slice(0, 4).map(m => `<span class="trello-avatar">${(m.name||'M').charAt(0).toUpperCase()}</span>`).join('')}
+          ${members.length > 4 ? `<span class="trello-avatar" style="background:var(--brown-dark); font-size:0.65rem;">+${members.length - 4}</span>` : ''}
+         </div>`
+      : '';
+
+    const attachCount = (ev.attachments || []).length;
+
+    return `
+      <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
+        ${coverHtml}
+        <div class="event-card-body">
+          ${tagsHtml}
+          <div class="event-card-header">
+            <div style="display:flex; align-items:flex-start; gap:10px;">
+              ${ev.status !== 'closed' && canManageEvents ? `
+                <input type="checkbox" class="event-select-cb" value="${ev.id}"
+                  ${selectedEventIds.has(ev.id) ? 'checked' : ''}
+                  onchange="toggleEventSelection('${ev.id}', this.checked)"
+                  title="Selecionar para baixa em lote"
+                  style="width:18px; height:18px; cursor:pointer; accent-color:var(--brown-mid); margin-top:2px;" />
+              ` : ''}
+              <div>
+                <div class="event-card-title">${esc(ev.name)}</div>
+                <div class="event-card-date">${formatDate(ev.date)}</div>
+              </div>
+            </div>
+            <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+          </div>
+
+          <div class="trello-card-chips">
+            ${ev.location ? `<span class="trello-meta-chip" title="${esc(ev.location)}">${pinIconSvg} ${esc(ev.location.split(',')[0])}</span>` : ''}
+            <span class="trello-meta-chip">${boxIconSvg} ${(ev.items||[]).length} itens</span>
+            ${attachCount > 0 ? `<span class="trello-meta-chip">${attachIconSvg} ${attachCount} anexo(s)</span>` : ''}
+            <div style="margin-left:auto;">${membersAvatarsHtml}</div>
+          </div>
+
+          ${ev.publicNotes ? `<div style="font-size:0.8rem; color:var(--brown-mid); font-weight:600; padding:4px 8px; background:var(--amber-bg); border-radius:4px;">${msgIconSvg}Retorno: ${esc(ev.publicNotes)}</div>` : ''}
+
+          <div class="event-card-actions" style="margin-top:auto; padding-top:8px;">
+            ${ev.status === 'returned_pending' 
+              ? (canManageEvents ? `<button class="btn btn-primary btn-sm" onclick="viewEventDetail('${ev.id}')">Conferir e Dar Baixa</button>` : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`)
+              : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`}
+            <button class="btn btn-ghost btn-sm" onclick="generateEventLink('${ev.id}')">${linkIconSvg}Link</button>
+            ${ev.status !== 'closed' && canManageEvents ? `<button class="btn btn-ghost btn-sm" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
+            ${ev.status !== 'closed' && ev.status !== 'returned_pending' && canManageEvents ? `<button class="btn btn-primary btn-sm" onclick="closeEventItems('${ev.id}')">Encerrar</button>` : ''}
+            ${canManageEvents ? `<button class="btn btn-ghost btn-sm danger" style="color:var(--alert-red)" onclick="deleteEvent('${ev.id}')">Excluir</button>` : ''}
           </div>
         </div>
-        <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
       </div>
-      <div class="event-card-meta">
-        <div class="event-card-resp">👤 ${esc(ev.responsible||'—')}</div>
-        <div style="font-size:0.8rem; color:var(--text-muted);">📦 ${(ev.items||[]).length} item(s)</div>
-        ${ev.publicNotes ? `<div style="font-size:0.8rem; color:var(--brown-mid); font-weight:600;">💬 Obs. Retorno: ${esc(ev.publicNotes)}</div>` : ''}
-        ${ev.notes ? `<div style="font-size:0.8rem; color:var(--text-muted);">📝 ${esc(ev.notes)}</div>` : ''}
-      </div>
-      <div class="event-card-actions">
-        ${ev.status === 'returned_pending' 
-          ? `<button class="btn btn-primary btn-sm" onclick="viewEventDetail('${ev.id}')">Conferir e Dar Baixa</button>` 
-          : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`}
-        <button class="btn btn-ghost btn-sm" onclick="generateEventLink('${ev.id}')">🔗 Link</button>
-        ${ev.status !== 'closed' ? `<button class="btn btn-ghost btn-sm" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
-        ${ev.status !== 'closed' && ev.status !== 'returned_pending' ? `<button class="btn btn-primary btn-sm" onclick="closeEventItems('${ev.id}')">Encerrar</button>` : ''}
-        <button class="btn btn-ghost btn-sm danger" style="color:var(--alert-red)" onclick="deleteEvent('${ev.id}')">Excluir</button>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
   updateBatchActionBar();
 }
@@ -946,6 +3895,11 @@ function updateBatchActionBar() {
 }
 
 function openBatchCloseModal() {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para dar baixa em lote.', 'warning');
+    return;
+  }
   const selectedEvents = events.filter(e => selectedEventIds.has(e.id));
   if (!selectedEvents.length) {
     toast('Selecione pelo menos um evento para dar baixa em lote.', 'warning');
@@ -981,7 +3935,7 @@ function openBatchCloseModal() {
   const modalContent = document.getElementById('batch-close-content');
   modalContent.innerHTML = `
     <div style="padding:12px 16px; background:var(--cream); border:1px solid var(--border); border-radius:var(--radius-md); font-size:0.9rem;">
-      <h4 style="margin-bottom:6px; color:var(--brown-dark);">📌 Eventos Selecionados (${selectedEvents.length}):</h4>
+      <h4 style="margin-bottom:6px; color:var(--brown-dark);">Eventos Selecionados (${selectedEvents.length}):</h4>
       <div style="display:flex; flex-wrap:wrap; gap:6px;">
         ${selectedEvents.map(e => `<span class="badge badge-open" style="font-size:0.8rem; padding:4px 10px;">${esc(e.name)} (${formatDate(e.date)})</span>`).join('')}
       </div>
@@ -1028,7 +3982,7 @@ function openBatchCloseModal() {
     <div class="modal-actions" style="padding-top:16px;">
       <button type="button" class="btn btn-ghost" onclick="closeModal('batch-close-modal')">Cancelar</button>
       <button type="button" class="btn btn-primary" onclick="confirmBatchClose()">
-        ⚡ Confirmar Baixa de ${selectedEvents.length} Evento(s)
+        Confirmar Baixa de ${selectedEvents.length} Evento(s)
       </button>
     </div>
   `;
@@ -1078,10 +4032,10 @@ async function confirmBatchClose() {
         const newQty = Math.max(0, currentQty - consumedQty);
 
         // Update stock
-        await updateDoc(doc(db, 'items', itemId), { quantity: newQty, updatedAt: serverTimestamp() });
+        await updateDoc(orgDoc('items', itemId), { quantity: newQty, updatedAt: serverTimestamp() });
 
         // Record single aggregated movement for batch exit
-        await addDoc(collection(db, 'movements'), {
+        await addDoc(orgCol('movements'), {
           itemId,
           type: 'out',
           quantity: consumedQty,
@@ -1094,7 +4048,7 @@ async function confirmBatchClose() {
 
     // 2. Mark all selected events as closed
     for (const ev of selectedEvents) {
-      await updateDoc(doc(db, 'events', ev.id), {
+      await updateDoc(orgDoc('events', ev.id), {
         status: 'closed',
         closedAt: serverTimestamp()
       });
@@ -1109,7 +4063,7 @@ async function confirmBatchClose() {
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
 
-    toast(`🎉 ${selectedEvents.length} evento(s) encerrado(s) em lote e estoque atualizado!`, 'success');
+    toast(`${selectedEvents.length} evento(s) encerrado(s) em lote e estoque atualizado!`, 'success');
 
   } catch(err) {
     console.error("Batch close error:", err);
@@ -1164,25 +4118,251 @@ async function generateCollaboratorLink(id) {
   }
 }
 
+function updateDetailConsumed(idx) {
+  const input = document.getElementById(`detail-ret-input-${idx}`);
+  const unitSel = document.getElementById(`detail-ret-unit-${idx}`);
+  if (!input) return;
+
+  const tookRaw = parseFloat(input.dataset.tookRaw) || 0;
+  const tookUnit = input.dataset.tookUnit || 'un';
+  const baseUnit = input.dataset.baseUnit || 'un';
+  const purchaseUnit = input.dataset.purchaseUnit || baseUnit;
+  const unitPrice = parseFloat(input.dataset.unitPrice) || 0;
+
+  const retRaw = parseFloat(input.value) || 0;
+  const retUnit = unitSel?.value || baseUnit;
+
+  // Convert to baseUnit for inventory stock deduction
+  const tookInBase = convertUnits(tookRaw, tookUnit, baseUnit);
+  const retInBase = convertUnits(retRaw, retUnit, baseUnit);
+  const consumedInBase = Math.max(0, tookInBase - retInBase);
+
+  // Convert to purchaseUnit for costing
+  const tookInPack = convertUnits(tookRaw, tookUnit, purchaseUnit);
+  const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
+  const consumedInPack = Math.max(0, tookInPack - retInPack);
+  const itemCost = unitPrice > 0 ? (consumedInPack * unitPrice) : 0;
+
+  // Update converted label
+  const convEl = document.getElementById(`detail-ret-converted-${idx}`);
+  if (convEl) {
+    if (retUnit !== baseUnit) {
+      convEl.textContent = `= ${formatNum(retInBase)} ${baseUnit}`;
+      convEl.style.display = 'inline';
+    } else {
+      convEl.style.display = 'none';
+    }
+  }
+
+  // Update consumed cell
+  const consumedEl = document.getElementById(`detail-consumed-${idx}`);
+  if (consumedEl) {
+    consumedEl.textContent = `${formatNum(consumedInBase)} ${baseUnit}`;
+  }
+
+  // Update cost cell
+  const costEl = document.getElementById(`detail-cost-${idx}`);
+  if (costEl) {
+    costEl.textContent = unitPrice > 0 ? formatCurrency(itemCost) : '—';
+    costEl.dataset.cost = itemCost;
+  }
+
+  // Update total footer
+  let total = 0;
+  document.querySelectorAll('[id^="detail-cost-"]').forEach(el => {
+    total += parseFloat(el.dataset.cost) || 0;
+  });
+  const totalEl = document.getElementById('detail-event-total-cost');
+  if (totalEl) totalEl.textContent = formatCurrency(total);
+}
+window.updateDetailConsumed = updateDetailConsumed;
+
 function viewEventDetail(id) {
   const ev = events.find(e => e.id === id);
   if (!ev) return;
-  document.getElementById('event-detail-title').textContent = ev.name;
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  const canManageEvents = isAdm || hasPermission('events_manage');
 
   const usedItems = (ev.items || []).map(ei => {
     const item = items.find(i => i.id === ei.itemId);
-    const consumed = Math.max(0, ei.quantity - (ei.returned || 0));
-    return { ...ei, item, consumed };
+    return { ...ei, item };
   });
 
+  document.getElementById('event-detail-title').textContent = ev.name;
+
+  // Cover image
+  const coverUrl = ev.coverUrl || (ev.attachments || []).find(a => a.isCover)?.dataUrl || (ev.attachments || []).find(a => a.type?.startsWith('image/'))?.dataUrl;
+  const coverEl = document.getElementById('event-detail-cover');
+  if (coverEl) {
+    if (coverUrl) {
+      coverEl.style.backgroundImage = `url(${coverUrl})`;
+      coverEl.style.display = 'block';
+    } else {
+      coverEl.style.backgroundImage = 'none';
+      coverEl.style.display = 'none';
+    }
+  }
+
+  const calendarSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`;
+  const userSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+  const msgSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
+  const pinSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+
+  let totalEventCost = 0;
+  const unitOptions = ['g', 'kg', 'L', 'ml', 'un', 'cx', 'pct', 'fd', 'm'];
+
+  const rowsHtml = usedItems.length ? usedItems.map((ei, idx) => {
+    const baseUnit = ei.item?.unit || ei.qtyUnit || 'un';
+    const purchaseUnit = ei.purchaseUnit || baseUnit;
+    const unitPrice = ei.unitPrice != null ? ei.unitPrice : null;
+
+    const retUnit = ei.returnedUnit || (baseUnit === 'kg' || baseUnit === 'g' ? 'g' : baseUnit);
+    const retRaw = ei.returnedRaw != null ? ei.returnedRaw : (ei.returned || 0);
+
+    const qtyTookRaw = ei.qtyRaw != null ? ei.qtyRaw : ei.quantity;
+    const qtyTookUnit = ei.qtyUnit || baseUnit;
+
+    const tookInPack = convertUnits(qtyTookRaw, qtyTookUnit, purchaseUnit);
+    const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
+    const consumedInPack = Math.max(0, tookInPack - retInPack);
+
+    const tookInBase = convertUnits(qtyTookRaw, qtyTookUnit, baseUnit);
+    const retInBase = convertUnits(retRaw, retUnit, baseUnit);
+    const consumedInBase = Math.max(0, tookInBase - retInBase);
+
+    const itemCost = unitPrice != null ? (consumedInPack * unitPrice) : 0;
+    totalEventCost += itemCost;
+
+    const unitPriceStr = unitPrice != null
+      ? `<span style="color:var(--brown-dark); font-weight:700;">${formatCurrency(unitPrice)}/${purchaseUnit}</span>` +
+        (purchaseUnit === 'g' ? `<br><small style="color:var(--text-muted)">(${formatCurrency(unitPrice*1000)}/kg)</small>` : '')
+      : '—';
+
+    const unitRetOptions = unitOptions.map(u =>
+      `<option value="${u}" ${retUnit === u ? 'selected' : ''}>${u}</option>`
+    ).join('');
+
+    return `
+      <tr data-idx="${idx}">
+        <td>
+          <strong>${esc(ei.item?.name || ei.itemName || '—')}</strong>
+          ${ei.category ? `<br><small style="color:var(--text-muted);">${esc(ei.category)}</small>` : ''}
+        </td>
+        <td>
+          <strong>${formatNum(qtyTookRaw)} ${esc(qtyTookUnit)}</strong>
+          ${qtyTookUnit !== baseUnit ? `<br><small style="color:var(--text-muted)">(= ${formatNum(tookInBase)} ${baseUnit})</small>` : ''}
+        </td>
+        <td>${unitPriceStr}</td>
+        <td>
+          ${ev.status !== 'closed' && canManageEvents ? `
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <div style="display:flex; gap:4px; align-items:center;">
+                <input type="number" id="detail-ret-input-${idx}"
+                  data-took-raw="${qtyTookRaw}" data-took-unit="${qtyTookUnit}"
+                  data-base-unit="${baseUnit}" data-purchase-unit="${purchaseUnit}"
+                  data-unit-price="${unitPrice || 0}"
+                  value="${retRaw}" step="any" min="0" 
+                  style="width:75px; padding:5px 8px; border:1.5px solid var(--border); border-radius:4px; font-weight:600;"
+                  oninput="updateDetailConsumed(${idx})" />
+                <select id="detail-ret-unit-${idx}" style="width:56px; padding:5px 4px; border:1.5px solid var(--border); border-radius:4px; font-size:0.8rem;"
+                  onchange="updateDetailConsumed(${idx})">
+                  ${unitRetOptions}
+                </select>
+              </div>
+              <small id="detail-ret-converted-${idx}" style="color:var(--text-muted); display:${retUnit !== baseUnit ? 'inline' : 'none'};">
+                ${retUnit !== baseUnit ? `= ${formatNum(retInBase)} ${baseUnit}` : ''}
+              </small>
+            </div>
+          ` : `
+            <strong>${formatNum(retRaw)} ${esc(retUnit)}</strong>
+            ${retUnit !== baseUnit ? `<br><small style="color:var(--text-muted)">(= ${formatNum(retInBase)} ${baseUnit})</small>` : ''}
+          `}
+        </td>
+        <td>
+          <strong id="detail-consumed-${idx}" style="color:var(--alert-red);">
+            ${formatNum(consumedInBase)} ${esc(baseUnit)}
+          </strong>
+        </td>
+        <td>
+          <strong id="detail-cost-${idx}" data-cost="${itemCost}" style="color:var(--brown-dark); font-size:0.95rem;">
+            ${unitPrice != null ? formatCurrency(itemCost) : '—'}
+          </strong>
+        </td>
+      </tr>
+    `;
+  }).join('') : `<tr><td colspan="6" class="empty-cell">Nenhum item cadastrado neste evento</td></tr>`;
+
+  // Tags HTML
+  const tagsHtml = (ev.tags && ev.tags.length)
+    ? `<div style="margin-bottom:14px;">
+        <span class="trello-subheading" style="margin-bottom:6px;">Etiquetas:</span>
+        <div class="trello-tags-container">
+          ${ev.tags.map(t => `<span class="trello-tag" style="background:${t.color || '#3b82f6'};">${esc(t.name)}</span>`).join('')}
+        </div>
+       </div>`
+    : '';
+
+  // Members HTML
+  const membersHtml = (ev.members && ev.members.length)
+    ? `<div style="margin-bottom:16px;">
+        <span class="trello-subheading" style="margin-bottom:6px;">Membros no Evento:</span>
+        <div class="trello-members-container">
+          ${ev.members.map(m => `
+            <span class="trello-member-chip">
+              <span class="trello-avatar" style="width:22px; height:22px; font-size:0.7rem; border:0;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+              <span>${esc(m.name)}</span>
+            </span>
+          `).join('')}
+        </div>
+       </div>`
+    : '';
+
+  // Google Maps Iframe Embed
+  const locationText = (ev.location || '').trim();
+  const mapsEmbedUrl = locationText ? `https://maps.google.com/maps?q=${encodeURIComponent(locationText)}&t=&z=15&ie=UTF8&iwloc=&output=embed` : '';
+  const mapsSearchUrl = locationText ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationText)}` : '';
+
+  // Attachments HTML
+  const attachmentsHtml = (ev.attachments && ev.attachments.length)
+    ? `<div style="margin-top:16px; margin-bottom:16px;">
+        <div class="trello-subheading">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          Fotos & Anexos (${ev.attachments.length}):
+        </div>
+        <div class="trello-attachments-grid">
+          ${ev.attachments.map(att => {
+            const isImg = att.type && att.type.startsWith('image/');
+            const thumb = isImg
+              ? `<img src="${att.dataUrl}" class="trello-attachment-thumb" alt="${esc(att.name)}" />`
+              : `<div class="trello-attachment-thumb" style="display:flex; align-items:center; justify-content:center; font-size:1.2rem;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-1.42 1.42a2 2 0 0 0-2.83 0l-1.42-1.42a2 2 0 0 1 2.83-2.83z"/></svg></div>`;
+            return `
+              <div class="trello-attachment-card">
+                ${thumb}
+                <div class="trello-attachment-info">
+                  <div class="trello-attachment-name" title="${esc(att.name)}">${esc(att.name)}</div>
+                  <div class="trello-attachment-size">${esc(att.size || '')} ${att.isCover ? '<span class="trello-cover-badge"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Capa</span>' : ''}</div>
+                  <div class="trello-attachment-actions">
+                    <a href="${att.dataUrl}" download="${esc(att.name)}" class="btn btn-outline btn-xs" target="_blank">Visualizar / Baixar</a>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+       </div>`
+    : '';
+
   document.getElementById('event-detail-content').innerHTML = `
-    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:20px;">
+    ${tagsHtml}
+    ${membersHtml}
+
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:16px;">
       <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
-        <span class="stat-label">Data</span>
+        <span class="stat-label">Data do Evento</span>
         <span style="font-weight:700">${formatDate(ev.date)}</span>
       </div>
       <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
-        <span class="stat-label">Responsável</span>
+        <span class="stat-label">Responsável Geral</span>
         <span style="font-weight:700">${esc(ev.responsible||'—')}</span>
       </div>
       <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
@@ -1190,48 +4370,547 @@ function viewEventDetail(id) {
         <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
       </div>
     </div>
-    ${ev.publicNotes ? `<div style="padding:12px; background:var(--amber-bg); border:1px solid var(--amber); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem;">💬 <strong>Obs. enviada pelo organizador no retorno:</strong> ${esc(ev.publicNotes)}</div>` : ''}
-    ${ev.notes ? `<div style="padding:12px; background:var(--cream); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem;">${esc(ev.notes)}</div>` : ''}
-    
-    <div class="section-header" style="margin-bottom:8px;">
-      <h4>Conferência de Itens do Evento</h4>
-      <span class="section-hint">Você pode ajustar a quantidade que voltou antes de dar baixa</span>
+
+    <!-- Local & Google Maps Embed -->
+    <div style="margin-bottom:16px; background:var(--cream); padding:14px; border-radius:var(--radius-md); border:1px solid var(--border-light);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <span class="trello-subheading" style="margin:0 0 2px 0;">${pinSvg} Localização do Evento</span>
+          <div style="font-size:0.95rem; font-weight:700; color:var(--brown-dark);">${esc(ev.location || 'Local não informado')}</div>
+          ${ev.station ? `<div style="font-size:0.8rem; color:var(--text-muted);">Estação / Ponto: ${esc(ev.station)}</div>` : ''}
+        </div>
+        ${mapsSearchUrl ? `
+          <a href="${mapsSearchUrl}" target="_blank" rel="noopener noreferrer" class="btn-gmaps-icon" title="Abrir localização no Google Maps" aria-label="Abrir no Google Maps">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+            </svg>
+          </a>
+        ` : ''}
+      </div>
+
+      ${mapsEmbedUrl ? `
+        <div class="trello-map-container">
+          <iframe class="trello-map-iframe" src="${mapsEmbedUrl}" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+        </div>
+      ` : ''}
     </div>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Produto</th><th>Qtd. Levada</th><th>Qtd. Voltou</th><th>Consumido (Baixa)</th></tr></thead>
+
+    ${ev.publicNotes ? `
+      <div style="padding:12px; background:var(--amber-bg); border:1px solid var(--amber); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem; display:flex; align-items:center; gap:8px;">
+        ${msgSvg}
+        <div><strong>Obs. enviada pelo organizador no retorno:</strong> ${esc(ev.publicNotes)}</div>
+      </div>
+    ` : ''}
+
+    ${ev.notes ? `
+      <div style="padding:10px 14px; background:var(--cream); border-radius:var(--radius-sm); margin-bottom:16px; font-size:0.875rem; color:var(--text-primary);">
+        <strong>Observações:</strong> ${esc(ev.notes)}
+      </div>
+    ` : ''}
+
+    ${attachmentsHtml}
+
+    <div class="section-header" style="margin-bottom:8px; margin-top:20px;">
+      <h4>Conferência e Cálculo de Consumo do Evento</h4>
+      <span class="section-hint">Ajuste a quantidade que voltou para recalcular o consumo e custo total</span>
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table class="data-table" id="event-detail-table">
+        <thead>
+          <tr>
+            <th>Material / Produto</th>
+            <th>Qtd. Levada</th>
+            <th>Valor Unitário</th>
+            <th>Qtd. Voltou</th>
+            <th>Consumido (Baixa)</th>
+            <th>R$ Total (Custo)</th>
+          </tr>
+        </thead>
         <tbody>
-          ${usedItems.length ? usedItems.map((ei, idx) => `
-            <tr>
-              <td><strong>${esc(ei.item?.name||ei.itemName||'—')}</strong></td>
-              <td>${formatNum(ei.quantity)} ${esc(ei.item?.unit||'')}</td>
-              <td>
-                ${ev.status !== 'closed' ? `
-                  <input type="number" id="detail-ret-input-${idx}" data-itemid="${ei.itemId}" data-took="${ei.quantity}" value="${ei.returned||0}" step="0.01" min="0" 
-                    style="width:80px; padding:4px 8px; border:1px solid var(--border); border-radius:4px;"
-                    onchange="updateDetailConsumed(${idx})" /> ${esc(ei.item?.unit||'')}
-                ` : `${formatNum(ei.returned||0)} ${esc(ei.item?.unit||'')}`}
-              </td>
-              <td>
-                <strong id="detail-consumed-${idx}" style="color:var(--alert-red)">${formatNum(ei.consumed)} ${esc(ei.item?.unit||'')}</strong>
-              </td>
-            </tr>`).join('') : '<tr><td colspan="4" class="empty-cell">Nenhum item neste evento</td></tr>'}
+          ${rowsHtml}
         </tbody>
+        <tfoot>
+          <tr style="background:var(--cream); font-weight:700;">
+            <td colspan="5" style="text-align:right; font-size:0.95rem; padding:12px 16px;">
+              Custo Total Consumido no Evento:
+            </td>
+            <td style="padding:12px 16px;">
+              <span id="detail-event-total-cost" style="font-size:1.1rem; color:var(--brown-dark); font-weight:800;">
+                ${formatCurrency(totalEventCost)}
+              </span>
+            </td>
+          </tr>
+        </tfoot>
       </table>
     </div>
-    ${ev.status !== 'closed' ? `
-      <div class="modal-actions" style="padding-top:12px;">
+
+    <div class="modal-actions" style="padding-top:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <div style="display:flex; gap:8px;">
         <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
-        <button class="btn btn-primary" onclick="closeEventItems('${ev.id}')">Encerrar e dar baixa no estoque</button>
-      </div>` : `
-      <div class="modal-actions" style="padding-top:12px;">
-        <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
-      </div>`}
+        ${ev.status !== 'closed' && canManageEvents ? `
+          <button class="btn btn-outline" onclick="closeModal('event-detail-modal'); editEvent('${ev.id}')">
+            Editar Evento
+          </button>
+        ` : ''}
+        <button class="btn btn-ghost" onclick="generateEventLink('${ev.id}')">
+          Copiar Link
+        </button>
+        <button class="btn btn-outline" onclick="exportSingleEventExcel('${ev.id}')" title="Baixar relatório deste evento em Excel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Exportar (.xlsx)
+        </button>
+      </div>
+
+      ${ev.status !== 'closed' && canManageEvents ? `
+        <button class="btn btn-primary" onclick="closeEventItemsFromDetail('${ev.id}')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
+          Encerrar e dar baixa no estoque
+        </button>
+      ` : ''}
+    </div>
   `;
+
   openModal('event-detail-modal');
 }
+window.viewEventDetail = viewEventDetail;
+
+// ============================================================
+// ORGANIZAÇÃO & GESTÃO DE MEMBROS E PERMISSÕES
+// ============================================================
+
+async function loadOrganizationMembers() {
+  try {
+    const orgId = localStorage.getItem('currentOrgId');
+    const membersQuery = orgId ? query(collection(db, 'organization_members'), where('organizationId', '==', orgId)) : collection(db, 'organization_members');
+    const snap = await getDocs(membersQuery);
+    organizationMembers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    // Re-sincronizar permissões do usuário logado se for membro
+    if (auth.currentUser) {
+      const myEmail = (auth.currentUser.email || '').toLowerCase().trim();
+      const myMember = organizationMembers.find(m => (m.email || '').toLowerCase().trim() === myEmail || m.userId === auth.currentUser.uid);
+      if (myMember && myMember.role !== 'admin') {
+        const currentStored = localStorage.getItem('userPermissions');
+        const perms = Array.isArray(myMember.permissions) ? myMember.permissions : [];
+        if (JSON.stringify(perms) !== currentStored || localStorage.getItem('userRole') !== myMember.role) {
+          localStorage.setItem('userRole', myMember.role || 'colaborador');
+          localStorage.setItem('userPermissions', JSON.stringify(perms));
+          aplicarPermissoes();
+        }
+      }
+    }
+
+    // Se a coleção estiver vazia, adiciona o Administrador padrão
+    if (organizationMembers.length === 0) {
+      const defaultAdmin = {
+        name: 'Administrador',
+        email: auth.currentUser?.email || 'admin@estoque.me',
+        role: 'admin',
+        roleName: 'Administrador (Total)',
+        status: 'active',
+        organizationId: localStorage.getItem('currentOrgId') || '',
+        permissions: ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'],
+        createdAt: serverTimestamp()
+      };
+      const docRef = await addDoc(collection(db, 'organization_members'), defaultAdmin);
+      defaultAdmin.id = docRef.id;
+      organizationMembers = [defaultAdmin];
+    }
+
+    updateOrganizationStats();
+  } catch (err) {
+    console.warn('[estoque-me] Erro ao carregar membros da organização:', err);
+  }
+}
+
+function updateOrganizationStats() {
+  const totalEl = document.getElementById('stat-org-total');
+  const activeEl = document.getElementById('stat-org-active');
+  const adminsEl = document.getElementById('stat-org-admins');
+  const eventsEl = document.getElementById('stat-org-events');
+
+  if (totalEl) totalEl.textContent = organizationMembers.length;
+  if (activeEl) activeEl.textContent = organizationMembers.filter(m => m.status !== 'pending').length;
+  if (adminsEl) adminsEl.textContent = organizationMembers.filter(m => m.role === 'admin').length;
+
+  if (eventsEl) {
+    const assignedCount = events.filter(e => (e.members && e.members.length > 0)).length;
+    eventsEl.textContent = assignedCount;
+  }
+}
+
+function renderOrganizationMembers() {
+  updateOrganizationStats();
+  const search = (document.getElementById('member-search')?.value || '').toLowerCase().trim();
+  const roleFilter = document.getElementById('member-role-filter')?.value || '';
+
+  const tbody = document.getElementById('organization-tbody');
+  if (!tbody) return;
+
+  const filtered = organizationMembers.filter(m => {
+    if (roleFilter && m.role !== roleFilter) return false;
+    if (search) {
+      const matchName = (m.name || '').toLowerCase().includes(search);
+      const matchEmail = (m.email || '').toLowerCase().includes(search);
+      if (!matchName && !matchEmail) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="empty-cell" style="padding:32px; text-align:center;">
+          <p style="color:var(--text-muted); margin-bottom:10px;">Nenhum membro encontrado com os filtros selecionados.</p>
+          <button class="btn btn-primary btn-sm" onclick="openMemberModal()">+ Convidar Primeiro Membro</button>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  const roleLabels = {
+    admin: 'Administrador',
+    gerente: 'Gerente de Operações',
+    colaborador: 'Colaborador de Eventos',
+    estoquista: 'Operador de Estoque',
+    financeiro: 'Analista Financeiro',
+    personalizado: 'Personalizado'
+  };
+
+  const permNameMap = {
+    dashboard: 'Dashboard',
+    inventory: 'Estoque',
+    inventory_manage: 'Gerenciar Estoque',
+    equipamentos: 'Equipamentos',
+    events: 'Eventos',
+    events_manage: 'Gerenciar Eventos',
+    financial: 'Financeiro',
+    charts: 'Gráficos',
+    movements: 'Movimentações',
+    organization: 'Organização'
+  };
+
+  tbody.innerHTML = filtered.map(m => {
+    const roleBadge = m.role === 'admin'
+      ? `<span class="badge" style="background:#2C1A0E; color:#fff;">Administrador</span>`
+      : `<span class="badge badge-primary">${roleLabels[m.role] || m.role}</span>`;
+
+    const statusBadge = m.status === 'pending'
+      ? `<span class="badge badge-pending">Pendente</span>`
+      : `<span class="badge badge-active">Ativo</span>`;
+
+    const perms = Array.isArray(m.permissions) ? m.permissions : [];
+    const permsChips = m.role === 'admin'
+      ? `<span class="perm-chip" style="background:var(--brown-dark); color:#fff; font-weight:700;"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Acesso Total</span>`
+      : perms.map(p => `<span class="perm-chip">${permNameMap[p] || p}</span>`).join(' ') || '<span style="color:var(--text-muted); font-size:0.75rem;">Sem permissões</span>';
+
+    return `
+      <tr>
+        <td>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div class="trello-avatar" style="width:34px; height:34px; font-size:0.85rem;">
+              ${(m.name || 'M').charAt(0).toUpperCase()}
+            </div>
+            <div>
+              <strong style="color:var(--brown-dark);">${esc(m.name)}</strong>
+              ${(auth.currentUser && auth.currentUser.email === m.email) ? `<span style="font-size:0.7rem; color:var(--brown-mid); margin-left:4px;">(Você)</span>` : ''}
+            </div>
+          </div>
+        </td>
+        <td><span style="font-size:0.85rem; color:var(--text-secondary);">${esc(m.email)}</span></td>
+        <td>${roleBadge}</td>
+        <td>${statusBadge}</td>
+        <td style="max-width:320px;">${permsChips}</td>
+        <td style="text-align:right;">
+          <div style="display:inline-flex; gap:6px;">
+            <button class="btn btn-outline btn-xs" onclick="editMemberPermissions('${m.id}')" title="Editar Acessos">
+              Permissões
+            </button>
+            <button class="btn btn-ghost btn-xs" onclick="copyMemberInvite('${m.id}')" title="Copiar Convite">
+              Convite
+            </button>
+            ${m.role !== 'admin' || organizationMembers.filter(x => x.role === 'admin').length > 1 ? `
+              <button class="btn btn-ghost btn-xs danger" style="color:var(--alert-red);" onclick="deleteMember('${m.id}')" title="Remover da Organização">
+                ✕
+              </button>
+            ` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openMemberModal(id) {
+  document.getElementById('member-form').reset();
+  document.getElementById('member-id').value = '';
+
+  if (id) {
+    const member = organizationMembers.find(m => m.id === id);
+    if (!member) return;
+    document.getElementById('member-id').value = member.id;
+    document.getElementById('member-name').value = member.name || '';
+    document.getElementById('member-email').value = member.email || '';
+    document.getElementById('member-role').value = member.role || 'colaborador';
+    document.getElementById('member-modal-title').textContent = 'Editar Permissões do Membro';
+
+    // Set permission checkboxes
+    const perms = Array.isArray(member.permissions) ? member.permissions : [];
+    document.querySelectorAll('#member-form input[name="permissions"]').forEach(cb => {
+      cb.checked = perms.includes(cb.value);
+    });
+  } else {
+    document.getElementById('member-modal-title').textContent = 'Convidar Membro para a Organização';
+    document.getElementById('member-role').value = 'colaborador';
+    onMemberRolePresetChange('colaborador');
+  }
+
+  openModal('member-modal');
+}
+
+function editMemberPermissions(id) {
+  openMemberModal(id);
+}
+
+function onMemberRolePresetChange(role) {
+  const cbs = document.querySelectorAll('#member-form input[name="permissions"]');
+  cbs.forEach(cb => cb.checked = false);
+
+  const presets = {
+    admin: ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'],
+    gerente: ['inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'movements'],
+    colaborador: ['equipamentos', 'events'],
+    estoquista: ['inventory', 'inventory_manage', 'movements'],
+    financeiro: ['dashboard', 'financial', 'charts'],
+    personalizado: []
+  };
+
+  const allowed = presets[role] || [];
+  cbs.forEach(cb => {
+    if (allowed.includes(cb.value)) cb.checked = true;
+  });
+}
+
+async function saveMember(e) {
+  e.preventDefault();
+  const id = document.getElementById('member-id').value;
+  const name = document.getElementById('member-name').value.trim();
+  const email = document.getElementById('member-email').value.trim().toLowerCase();
+  const role = document.getElementById('member-role').value;
+  const currentMember = organizationMembers.find(m => auth.currentUser && m.email === auth.currentUser.email);
+
+  const checkedPerms = Array.from(document.querySelectorAll('#member-form input[name="permissions"]:checked')).map(cb => cb.value);
+
+  const roleLabels = {
+    admin: 'Administrador (Total)',
+    gerente: 'Gerente de Operações',
+    colaborador: 'Colaborador de Eventos',
+    estoquista: 'Operador de Estoque',
+    financeiro: 'Analista Financeiro',
+    personalizado: 'Personalizado'
+  };
+
+  const data = {
+    name,
+    email,
+    role,
+    roleName: roleLabels[role] || role,
+    permissions: checkedPerms,
+    organizationId: localStorage.getItem('currentOrgId') || currentMember?.organizationId || '',
+    organizationCode: currentMember?.organizationCode || currentMember?.inviteCode || ORGANIZATION_ACCESS_CODES[0] || '',
+    status: 'active',
+    updatedAt: serverTimestamp()
+  };
+
+  try {
+    if (id) {
+      await updateDoc(doc(db, 'organization_members', id), data);
+      
+      // Sincronizar imediatamente com a coleção 'usuarios'
+      try {
+        const member = organizationMembers.find(m => m.id === id);
+        if (member?.userId) {
+          await updateDoc(doc(db, 'usuarios', member.userId), {
+            permissions: checkedPerms,
+            role,
+            updatedAt: serverTimestamp()
+          });
+        }
+        if (email) {
+          const uSnap = await getDocs(query(collection(db, 'usuarios'), where('email', '==', email)));
+          uSnap.forEach(async uDoc => {
+            await updateDoc(doc(db, 'usuarios', uDoc.id), {
+              permissions: checkedPerms,
+              role,
+              updatedAt: serverTimestamp()
+            });
+          });
+        }
+      } catch (syncErr) {
+        console.warn('[estoque-me] Erro ao sincronizar coleção usuarios:', syncErr);
+      }
+      
+      toast('Permissões do membro atualizadas!', 'success');
+    } else {
+      data.createdAt = serverTimestamp();
+      await addDoc(collection(db, 'organization_members'), data);
+      toast(`Membro "${name}" convidado com sucesso!`, 'success');
+    }
+
+    // Se for o usuário atualmente logado, aplica permissões imediatamente na tela
+    if (auth.currentUser && auth.currentUser.email.toLowerCase() === email) {
+      localStorage.setItem('userRole', role);
+      localStorage.setItem('userPermissions', JSON.stringify(checkedPerms));
+      aplicarPermissoes();
+    }
+
+    await loadOrganizationMembers();
+    closeModal('member-modal');
+    renderOrganizationMembers();
+  } catch (err) {
+    toast('Erro ao salvar membro: ' + err.message, 'error');
+  }
+}
+
+async function deleteMember(id) {
+  const member = organizationMembers.find(m => m.id === id);
+  if (!member) return;
+  if (!confirm(`Tem certeza que deseja remover ${member.name} da organização?`)) return;
+
+  try {
+    await deleteDoc(doc(db, 'organization_members', id));
+    toast('Membro removido da organização.', 'success');
+    await loadOrganizationMembers();
+    renderOrganizationMembers();
+  } catch (err) {
+    toast('Erro ao remover: ' + err.message, 'error');
+  }
+}
+
+function copyOrganizationInviteLink() {
+  const currentMember = organizationMembers.find(m => auth.currentUser && m.email === auth.currentUser.email);
+  const organizationCode = currentMember?.organizationCode || currentMember?.inviteCode || ORGANIZATION_ACCESS_CODES[0] || 'org';
+  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(organizationCode)}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      toast('Link de convite da organização copiado!', 'success');
+    }).catch(() => {
+      prompt('Copie o link de convite abaixo:', inviteUrl);
+    });
+  } else {
+    prompt('Copie o link de convite abaixo:', inviteUrl);
+  }
+}
+
+function copyMemberInvite(id) {
+  const member = organizationMembers.find(m => m.id === id);
+  if (!member) return;
+  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(member.email)}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      toast(`Link de acesso para ${member.name} copiado!`, 'success');
+    }).catch(() => {
+      prompt(`Copie o link de acesso para ${member.name}:`, inviteUrl);
+    });
+  } else {
+    prompt(`Copie o link de acesso para ${member.name}:`, inviteUrl);
+  }
+}
+
+async function closeEventItemsFromDetail(id) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para encerrar ou dar baixa em eventos.', 'error');
+    return;
+  }
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  if (!confirm(`Encerrar o evento "${ev.name}" e dar baixa no estoque dos itens consumidos?`)) return;
+
+  try {
+    const updatedItems = (ev.items || []).map((ei, idx) => {
+      const input = document.getElementById(`detail-ret-input-${idx}`);
+      const unitSel = document.getElementById(`detail-ret-unit-${idx}`);
+      if (input) {
+        const baseUnit = ei.item?.unit || input.dataset.baseUnit || 'un';
+        const purchaseUnit = input.dataset.purchaseUnit || baseUnit;
+        const unitPrice = parseFloat(input.dataset.unitPrice) || (ei.unitPrice || 0);
+
+        const retRaw = parseFloat(input.value) || 0;
+        const retUnit = unitSel?.value || baseUnit;
+
+        const tookRaw = parseFloat(input.dataset.tookRaw) || ei.quantity;
+        const tookUnit = input.dataset.tookUnit || baseUnit;
+
+        const tookInBase = convertUnits(tookRaw, tookUnit, baseUnit);
+        const retInBase = convertUnits(retRaw, retUnit, baseUnit);
+        const consumedInBase = Math.max(0, tookInBase - retInBase);
+
+        const tookInPack = convertUnits(tookRaw, tookUnit, purchaseUnit);
+        const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
+        const consumedInPack = Math.max(0, tookInPack - retInPack);
+        const totalCost = unitPrice > 0 ? (consumedInPack * unitPrice) : null;
+
+        return {
+          ...ei,
+          returned: retInBase,
+          returnedRaw: retRaw,
+          returnedUnit: retUnit,
+          consumed: consumedInBase,
+          totalCost: totalCost
+        };
+      }
+      return ei;
+    });
+
+    await updateDoc(orgDoc('events', id), {
+      items: updatedItems,
+      status: 'closed',
+      closedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    for (const ei of updatedItems) {
+      const consumed = ei.consumed || 0;
+      if (consumed > 0) {
+        const item = items.find(i => i.id === ei.itemId);
+        const newQty = Math.max(0, (item?.quantity || 0) - consumed);
+        await updateDoc(orgDoc('items', ei.itemId), { quantity: newQty, updatedAt: serverTimestamp() });
+        await addDoc(orgCol('movements'), {
+          itemId: ei.itemId,
+          type: 'out',
+          quantity: consumed,
+          price: item?.lastPrice || null,
+          finalUnitCost: item?.lastPrice || null,
+          total: ei.totalCost || null,
+          date: ev.date,
+          notes: `Baixa Evento: ${ev.name}`,
+          eventId: id,
+          createdAt: serverTimestamp()
+        });
+      }
+    }
+
+    await loadAllData();
+    closeModal('event-detail-modal');
+    if (currentPage === 'events') renderEvents();
+    if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'inventory') renderInventory();
+    toast('Evento encerrado e estoque atualizado com sucesso!', 'success');
+  } catch(err) {
+    toast('Erro ao encerrar evento: ' + err.message, 'error');
+  }
+}
+window.closeEventItemsFromDetail = closeEventItemsFromDetail;
 
 async function closeEventItems(id) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para encerrar eventos.', 'error');
+    return;
+  }
   const ev = events.find(e => e.id === id);
   if (!ev) return;
   if (!confirm(`Encerrar o evento "${ev.name}" e dar baixa no estoque dos itens consumidos?`)) return;
@@ -1244,12 +4923,15 @@ async function closeEventItems(id) {
         const item = items.find(i => i.id === ei.itemId);
         const newQty = Math.max(0, (item?.quantity || 0) - consumed);
         // Update stock
-        await updateDoc(doc(db, 'items', ei.itemId), { quantity: newQty, updatedAt: serverTimestamp() });
+        await updateDoc(orgDoc('items', ei.itemId), { quantity: newQty, updatedAt: serverTimestamp() });
         // Add movement
-        await addDoc(collection(db, 'movements'), {
+        await addDoc(orgCol('movements'), {
           itemId: ei.itemId,
           type: 'out',
           quantity: consumed,
+          price: item?.lastPrice || null,
+          finalUnitCost: item?.lastPrice || null,
+          total: ei.totalCost || (item?.lastPrice ? consumed * item.lastPrice : null),
           date: ev.date,
           notes: `Evento: ${ev.name}`,
           eventId: id,
@@ -1258,7 +4940,7 @@ async function closeEventItems(id) {
       }
     }
     // Mark event as closed
-    await updateDoc(doc(db, 'events', id), { status: 'closed', closedAt: serverTimestamp() });
+    await updateDoc(orgDoc('events', id), { status: 'closed', closedAt: serverTimestamp() });
 
     await loadAllData();
     closeModal('event-detail-modal');
@@ -1280,7 +4962,48 @@ function openMovementModal(preItemId) {
   sel.innerHTML = `<option value="">Selecione...</option>` +
     items.map(i => `<option value="${i.id}" ${i.id===preItemId?'selected':''}>${esc(i.name)} (${esc(i.unit)})</option>`).join('');
 
+  if (preItemId) {
+    const item = items.find(i => i.id === preItemId);
+    if (item) {
+      document.getElementById('mov-price').value = item.lastBasePrice ?? item.lastPrice ?? '';
+      document.getElementById('mov-ipi').value = item.fiscal?.ipi ?? 0;
+      document.getElementById('mov-icms').value = item.fiscal?.icms ?? 0;
+      document.getElementById('mov-iss').value = item.fiscal?.iss ?? 0;
+      document.getElementById('mov-freight').value = item.fiscal?.freight ?? 0;
+    }
+  }
+
+  sel.onchange = () => {
+    const item = items.find(i => i.id === sel.value);
+    if (!item) return updateMovementCostPreview();
+    document.getElementById('mov-price').value = item.lastBasePrice ?? item.lastPrice ?? '';
+    document.getElementById('mov-ipi').value = item.fiscal?.ipi ?? 0;
+    document.getElementById('mov-icms').value = item.fiscal?.icms ?? 0;
+    document.getElementById('mov-iss').value = item.fiscal?.iss ?? 0;
+    document.getElementById('mov-freight').value = item.fiscal?.freight ?? 0;
+    updateMovementCostPreview();
+  };
+
+  updateMovementCostPreview();
   openModal('movement-modal');
+}
+
+function updateMovementCostPreview() {
+  const quantity = readNumber('mov-quantity');
+  const basePrice = readNumber('mov-price');
+  const fiscal = {
+    ipi: readNumber('mov-ipi'),
+    icms: readNumber('mov-icms'),
+    iss: readNumber('mov-iss'),
+    freight: readNumber('mov-freight')
+  };
+  const calc = calcFiscalCost(basePrice, quantity, fiscal);
+  const el = document.getElementById('mov-cost-preview');
+  if (!el) return;
+  el.innerHTML = `
+    <span>Custo final/un: ${formatCurrency(calc.finalUnitCost)}</span>
+    <span>Total: ${formatCurrency(calc.total)}</span>
+  `;
 }
 
 async function saveMovement(e) {
@@ -1289,6 +5012,13 @@ async function saveMovement(e) {
   const type     = document.getElementById('mov-type').value;
   const quantity = parseFloat(document.getElementById('mov-quantity').value);
   const price    = parseFloat(document.getElementById('mov-price').value) || null;
+  const fiscal = {
+    ipi: readNumber('mov-ipi'),
+    icms: readNumber('mov-icms'),
+    iss: readNumber('mov-iss'),
+    freight: readNumber('mov-freight')
+  };
+  const fiscalCost = calcFiscalCost(price || 0, quantity, fiscal);
   const date     = document.getElementById('mov-date').value;
   const notes    = document.getElementById('mov-notes').value.trim();
 
@@ -1303,15 +5033,33 @@ async function saveMovement(e) {
     // Update item stock
     const updateData = { quantity: newQty, updatedAt: serverTimestamp() };
     if (type === 'in' && price) {
-      const history = [...(item.priceHistory || []), { price, date }];
+      const history = [...(item.priceHistory || []), {
+        price: fiscalCost.finalUnitCost,
+        basePrice: price,
+        fiscal,
+        total: fiscalCost.total,
+        date
+      }];
       updateData.priceHistory = history;
-      updateData.lastPrice = price;
+      updateData.lastPrice = fiscalCost.finalUnitCost;
+      updateData.lastBasePrice = price;
+      updateData.fiscal = fiscal;
     }
-    await updateDoc(doc(db, 'items', itemId), updateData);
+    await updateDoc(orgDoc('items', itemId), updateData);
 
     // Add movement record
-    await addDoc(collection(db, 'movements'), {
-      itemId, type, quantity, price, date, notes, createdAt: serverTimestamp()
+    await addDoc(orgCol('movements'), {
+      itemId,
+      type,
+      quantity,
+      price,
+      baseUnitPrice: price,
+      finalUnitCost: price ? fiscalCost.finalUnitCost : null,
+      fiscal,
+      total: price ? fiscalCost.total : null,
+      date,
+      notes,
+      createdAt: serverTimestamp()
     });
 
     await loadAllData();
@@ -1328,7 +5076,7 @@ async function saveMovement(e) {
 async function deleteMovement(id) {
   if (!confirm('Excluir esta movimentação? Atenção: o estoque não será revertido automaticamente.')) return;
   try {
-    await deleteDoc(doc(db, 'movements', id));
+    await deleteDoc(orgDoc('movements', id));
     await loadMovements();
     renderMovements();
     toast('Movimentação excluída.', 'success');
@@ -1356,14 +5104,19 @@ function renderMovements() {
   tbody.innerHTML = filtered.length ? filtered.map(m => {
     const item = items.find(i => i.id === m.itemId);
     const ev   = m.eventId ? events.find(e => e.id === m.eventId) : null;
-    const total = m.price ? m.quantity * m.price : null;
+    const total = movementValue(m);
+    const unitCost = m.finalUnitCost ?? m.price;
+    const fiscalText = formatFiscalSummary(m.fiscal);
     return `<tr>
       <td>${formatDate(m.date)}</td>
       <td><strong>${esc(item?.name||'—')}</strong></td>
       <td><span class="badge ${m.type==='in'?'badge-ok':'badge-critical'}">${m.type==='in'?'Entrada':'Saída'}</span></td>
       <td>${formatNum(m.quantity)} ${esc(item?.unit||'')}</td>
-      <td>${m.price != null ? formatCurrency(m.price) : '—'}</td>
-      <td>${total  != null ? formatCurrency(total)   : '—'}</td>
+      <td>
+        ${unitCost != null ? formatCurrency(unitCost) : '—'}
+        ${fiscalText ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${fiscalText}</div>` : ''}
+      </td>
+      <td>${total ? formatCurrency(total) : '—'}</td>
       <td>${ev ? esc(ev.name) : '—'}</td>
       <td>${esc(m.notes||'—')}</td>
       <td>
@@ -1393,11 +5146,11 @@ function renderFinancial() {
   });
 
   const entriesVal = monthMov
-    .filter(m => m.type==='in' && m.price)
-    .reduce((s, m) => s + m.quantity * m.price, 0);
+    .filter(m => m.type==='in')
+    .reduce((s, m) => s + movementValue(m), 0);
   const exitsVal = monthMov
-    .filter(m => m.type==='out' && m.price)
-    .reduce((s, m) => s + m.quantity * m.price, 0);
+    .filter(m => m.type==='out')
+    .reduce((s, m) => s + movementValue(m), 0);
 
   document.getElementById('fin-entries').textContent = formatCurrency(entriesVal);
   document.getElementById('fin-exits').textContent   = formatCurrency(exitsVal);
@@ -1433,8 +5186,8 @@ function renderFinancial() {
       const dd = new Date(mv.date + 'T00:00:00');
       return dd.getFullYear()===y && dd.getMonth()+1===m2;
     });
-    const ins  = mv.filter(mv=>mv.type==='in' && mv.price).reduce((s,mv)=>s+mv.quantity*mv.price,0);
-    const outs = mv.filter(mv=>mv.type==='out' && mv.price).reduce((s,mv)=>s+mv.quantity*mv.price,0);
+    const ins  = mv.filter(mv=>mv.type==='in').reduce((s,mv)=>s+movementValue(mv),0);
+    const outs = mv.filter(mv=>mv.type==='out').reduce((s,mv)=>s+movementValue(mv),0);
     monthRows.push({ label: d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}), ins, outs, total: ins-outs });
   }
   histTbody.innerHTML = monthRows.some(r=>r.ins>0||r.outs>0)
@@ -1497,8 +5250,8 @@ function renderCharts() {
       data   = months.map(({y,m}) =>
         movements.filter(mv=>{
           const d=new Date(mv.date+'T00:00:00');
-          return d.getFullYear()===y && d.getMonth()+1===m && mv.type==='in' && mv.price;
-        }).reduce((s,mv)=>s+mv.quantity*mv.price,0)
+          return d.getFullYear()===y && d.getMonth()+1===m && mv.type==='in';
+        }).reduce((s,mv)=>s+movementValue(mv),0)
       );
       break;
     }
@@ -1657,6 +5410,22 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
   });
 });
 
+// Close Trello popovers on outside click
+document.addEventListener('click', e => {
+  const tagPicker = document.getElementById('trello-tag-picker');
+  if (tagPicker && tagPicker.style.display !== 'none') {
+    if (!tagPicker.contains(e.target) && !e.target.closest('button[onclick*="toggleTagPickerPopover"]')) {
+      tagPicker.style.display = 'none';
+    }
+  }
+  const memPicker = document.getElementById('trello-member-picker');
+  if (memPicker && memPicker.style.display !== 'none') {
+    if (!memPicker.contains(e.target) && !e.target.closest('button[onclick*="toggleMemberPickerPopover"]')) {
+      memPicker.style.display = 'none';
+    }
+  }
+});
+
 // ── Toast ──────────────────────────────────────────────────
 function toast(msg, type = 'info') {
   const el = document.getElementById('toast');
@@ -1670,6 +5439,23 @@ function toast(msg, type = 'info') {
 // ── Utilities ──────────────────────────────────────────────
 function inventoryKey(name, category) {
   return `${name || ''}::${category || ''}`.trim().toLowerCase();
+}
+
+function inventoryDedupeKey(item) {
+  const name = normalizeInventoryText(item?.name);
+  if (!name) return '';
+  const category = normalizeInventoryText(item?.category);
+  const unit = normalizeInventoryText(item?.unit || 'un');
+  return `${name}::${category}::${unit}`;
+}
+
+function normalizeInventoryText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 function isCriticalStock(item) {
@@ -1730,7 +5516,7 @@ function genToken() {
 }
 
 function statusLabel(s) {
-  return { open:'Aberto', returned_pending:'🔔 Retorno Declarado', in_progress:'Em andamento', closed:'Encerrado' }[s] || s;
+  return { open:'Aberto', returned_pending:'Retorno Declarado', in_progress:'Em andamento', closed:'Encerrado' }[s] || s;
 }
 
 function statusBadgeClass(s) {

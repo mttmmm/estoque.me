@@ -10,59 +10,249 @@
   <link rel="stylesheet" href="style.css" />
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (Excel .xlsx parser & exporter) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 
 <body>
 
-  <!-- ===================== LOGIN SCREEN ===================== -->
-  <div id="login-screen" class="login-overlay">
-    <div class="login-container">
-      <div class="logo-block">
-        <!-- Logo Estoque Itinerante: alinhamento reto e perfeito à esquerda -->
-        <div class="logo-brand-wrap">
-          <div class="logo-brand-inner">
-            <div class="logo-brand-words">
-              <span class="logo-brand-line">Estoque<span class="logo-brand-dot">.</span></span>
-              <span class="logo-brand-line">itine</span>
-              <span class="logo-brand-line">rante</span>
-            </div>
-            <div class="logo-brand-icon">
-              <!-- Caixa aberta (ouro) -->
-              <svg viewBox="0 0 56 56" fill="none" stroke="#C49A6C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="28,8 52,20 28,32 4,20" />
-                <polyline points="4,20 4,40 28,52 52,40 52,20" />
-                <line x1="28" y1="32" x2="28" y2="52" />
-                <polyline points="4,20 4,8 28,2" />
-                <polyline points="52,20 52,8 28,2" />
-                <line x1="4" y1="8" x2="28" y2="20" />
-                <line x1="52" y1="8" x2="28" y2="20" />
-              </svg>
-            </div>
-          </div>
-        </div>
-        <p class="logo-sub">Sistema de Estoque para Eventos</p>
+  <!-- ===================== LANDING PAGE ===================== -->
+  <div id="login-screen" class="lp-root">
+
+    <!-- ── Navbar ──────────────────────────────────────────── -->
+    <nav class="lp-nav" id="lp-nav">
+      <!-- Logo (apenas a caixinha) -->
+      <a class="lp-nav-logo" href="#" onclick="return false;" aria-label="Início">
+        <svg viewBox="0 0 56 56" fill="none" stroke="#C49A6C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="30" height="30">
+          <polygon points="28,8 52,20 28,32 4,20" />
+          <polyline points="4,20 4,40 28,52 52,40 52,20" />
+          <line x1="28" y1="32" x2="28" y2="52" />
+          <polyline points="4,20 4,8 28,2" />
+          <polyline points="52,20 52,8 28,2" />
+          <line x1="4" y1="8" x2="28" y2="20" />
+          <line x1="52" y1="8" x2="28" y2="20" />
+        </svg>
+      </a>
+
+      <!-- Center nav links -->
+      <div class="lp-nav-links">
+        <a class="lp-nav-link lp-nav-link--active" href="#" onclick="lp_scrollHero(); return false;">Início</a>
+        <a class="lp-nav-link" href="#" onclick="openAuthPanel('collaborator'); return false;">Colaborador</a>
+        <a class="lp-nav-link" href="#" onclick="openAuthPanel('organization'); return false;">Organização</a>
       </div>
-      <form id="login-form" class="login-form" autocomplete="off" onsubmit="event.preventDefault();">
-        <div class="form-group">
-          <label for="login-email">E-mail</label>
-          <input type="email" id="login-email" placeholder="seu@email.com" required autocomplete="username" />
+
+      <!-- Right: social + CTA -->
+      <div class="lp-nav-right">
+        <a class="lp-social-link" href="https://github.com/mttmmm" target="_blank" rel="noopener" title="GitHub">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        </a>
+        <a class="lp-social-link" href="https://www.linkedin.com/in/maatheusmagalhaes/" target="_blank" rel="noopener" title="LinkedIn">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+        </a>
+        <button class="lp-cta-btn lp-cta-btn--glow" onclick="openAuthPanel('login')">Entrar</button>
+      </div>
+
+      <!-- Mobile hamburger -->
+      <button class="lp-hamburger" id="lp-hamburger" onclick="toggleLpMenu()" aria-label="Menu">
+        <span></span><span></span><span></span>
+      </button>
+    </nav>
+
+    <!-- Mobile menu -->
+    <div class="lp-mobile-menu" id="lp-mobile-menu">
+      <a class="lp-mobile-link" href="#" onclick="closeLpMenu(); return false;">Início</a>
+      <a class="lp-mobile-link" href="#" onclick="closeLpMenu(); openAuthPanel('collaborator'); return false;">Colaborador</a>
+      <a class="lp-mobile-link" href="#" onclick="closeLpMenu(); openAuthPanel('organization'); return false;">Organização</a>
+      <div class="lp-mobile-socials">
+        <a href="https://github.com/mttmmm" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.linkedin.com/in/maatheusmagalhaes/" target="_blank" rel="noopener">LinkedIn</a>
+      </div>
+      <button class="lp-cta-btn lp-cta-btn--gold" style="width:100%;margin-top:8px;" onclick="closeLpMenu(); openAuthPanel('login')">Entrar na Conta</button>
+    </div>
+
+    <!-- ── Hero ───────────────────────────────────────────── -->
+    <section class="lp-hero" id="lp-hero">
+
+      <!-- Coffee background image behind the text -->
+      <div class="lp-hero-coffee-bg">
+        <img src="hero-coffee-cutout.png" alt="Café Itinerante" class="lp-hero-coffee-img" />
+      </div>
+
+      <!-- Wordmark in front of coffee image -->
+      <h1 class="lp-hero-wordmark">ITINERANTE</h1>
+
+      <!-- Bottom tagline and actions -->
+      <div class="lp-hero-tagline">
+        <p class="lp-tagline-main">Gestão de estoque para negócios em movimento</p>
+        <p class="lp-tagline-sub">Controle eventos, insumos e equipes — onde quer que você esteja.</p>
+        <div class="lp-hero-actions">
+          <button class="lp-cta-btn specular-button" onclick="openAuthPanel('collaborator')">
+            <span class="specular-button__fx" aria-hidden="true"></span>
+            <span class="specular-button__label">Entrar como colaborador</span>
+          </button>
+          <button class="lp-cta-btn specular-button" onclick="openAuthPanel('organization')">
+            <span class="specular-button__fx" aria-hidden="true"></span>
+            <span class="specular-button__label">Entrar como organização</span>
+          </button>
+          <button class="lp-cta-btn specular-button" onclick="openAuthPanel('login')">
+            <span class="specular-button__fx" aria-hidden="true"></span>
+            <span class="specular-button__label">Entrar na conta</span>
+          </button>
         </div>
-        <div class="form-group">
-          <label for="login-password">Senha</label>
-          <div class="input-eye-wrap">
-            <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password" />
-            <button type="button" class="eye-btn" id="toggle-pw" aria-label="Mostrar senha">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
+      </div>
+    </section>
+
+    <!-- ── Auth Panel (Modal com 3 Menus Distintos) ─────────── -->
+    <div class="lp-auth-overlay" id="lp-auth-overlay" onclick="closeAuthPanel(event)">
+      <div class="lp-auth-panel" id="lp-auth-panel">
+
+        <!-- Panel header logo -->
+        <div class="lp-panel-header">
+          <div class="lp-panel-logo">
+            <svg viewBox="0 0 56 56" fill="none" stroke="#C49A6C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26">
+              <polygon points="28,8 52,20 28,32 4,20" /><polyline points="4,20 4,40 28,52 52,40 52,20" />
+              <line x1="28" y1="32" x2="28" y2="52" /><polyline points="4,20 4,8 28,2" />
+              <polyline points="52,20 52,8 28,2" /><line x1="4" y1="8" x2="28" y2="20" />
+              <line x1="52" y1="8" x2="28" y2="20" />
+            </svg>
           </div>
+
+          <!-- Close button -->
+          <button class="lp-panel-close" onclick="closeAuthPanel()" aria-label="Fechar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </div>
-        <div id="login-error" class="login-error" style="display:none;"></div>
-        <button type="submit" class="btn btn-primary btn-full" id="login-btn">
-          <span>Entrar</span>
-          <div class="btn-spinner" style="display:none;"></div>
-        </button>
-      </form>
-      <p class="login-footer">Acesso restrito a administradores autorizados</p>
+
+        <!-- 3 Tabs Switcher -->
+        <div class="lp-auth-tabs">
+          <button type="button" class="lp-auth-tab" data-tab="collaborator" onclick="showAuthView('collaborator')">
+            <span class="lp-tab-dot"></span> Colaborador
+          </button>
+          <button type="button" class="lp-auth-tab" data-tab="organization" onclick="showAuthView('organization')">
+            <span class="lp-tab-dot"></span> Organização
+          </button>
+          <button type="button" class="lp-auth-tab lp-auth-tab--active" data-tab="login" onclick="showAuthView('login')">
+            <span class="lp-tab-dot"></span> Entrar
+          </button>
+        </div>
+
+        <!-- ── MENU 1: Entrar como Colaborador ─────────────────── -->
+        <form id="collaborator-form" class="login-form auth-view" autocomplete="off" onsubmit="registerCollaborator(event)">
+          <div class="lp-form-header">
+            <span class="lp-badge">Acesso Colaborador</span>
+            <h2 class="lp-panel-title">Entrar como Colaborador</h2>
+            <p class="lp-form-desc">Crie seu acesso para participar dos eventos e gerenciar insumos da organização.</p>
+          </div>
+
+          <div class="form-group">
+            <label for="collab-name">Seu Nome</label>
+            <input type="text" id="collab-name" required placeholder="Nome completo" autocomplete="name" />
+          </div>
+          <div class="form-group">
+            <label for="collab-email">E-mail</label>
+            <input type="email" id="collab-email" required placeholder="seu@email.com" autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label for="collab-org-code">Código ou Convite da Organização</label>
+            <input type="text" id="collab-org-code" required placeholder="Cole o link de convite ou código da organização" />
+          </div>
+          <div class="form-group">
+            <label for="collab-password">Senha</label>
+            <input type="password" id="collab-password" required minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="new-password" />
+          </div>
+
+          <div id="collab-error" class="login-error" style="display:none;"></div>
+
+          <button type="submit" class="btn-luxury" id="collab-btn">
+            <span>Criar Conta de Colaborador</span>
+          </button>
+
+          <div class="auth-switch-prompt">
+            <span>Já possui uma conta?</span>
+            <button type="button" class="auth-text-link" onclick="showAuthView('login')">Entrar agora</button>
+          </div>
+        </form>
+
+        <!-- ── MENU 2: Entrar como Organização ─────────────────── -->
+        <form id="organization-form" class="login-form auth-view" autocomplete="off" onsubmit="registerOrganization(event)">
+          <div class="lp-form-header">
+            <span class="lp-badge">Cadastro de Organização</span>
+            <h2 class="lp-panel-title">Ativar Organização</h2>
+            <p class="lp-form-desc">Informe seu código de ativação de 20 dígitos para inicializar a sua empresa.</p>
+          </div>
+
+          <div class="form-group">
+            <label for="org-access-code">Código de Ativação (20 dígitos)</label>
+            <input type="text" id="org-access-code" required minlength="20" maxlength="20" placeholder="00000000000000000000" inputmode="numeric" />
+          </div>
+          <div class="form-group">
+            <label for="org-name">Nome da Organização</label>
+            <input type="text" id="org-name" required placeholder="Ex: Kafé Itinerante" />
+          </div>
+          <div class="form-group">
+            <label for="org-owner-name">Seu Nome (Responsável)</label>
+            <input type="text" id="org-owner-name" required placeholder="Responsável pelo sistema" autocomplete="name" />
+          </div>
+          <div class="form-group">
+            <label for="org-email">E-mail do Administrador</label>
+            <input type="email" id="org-email" required placeholder="admin@empresa.com" autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label for="org-password">Senha de Acesso</label>
+            <input type="password" id="org-password" required minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="new-password" />
+          </div>
+
+          <div id="org-error" class="login-error" style="display:none;"></div>
+
+          <button type="submit" class="btn-luxury" id="org-btn">
+            <span>Ativar Organização</span>
+          </button>
+
+          <div class="auth-switch-prompt">
+            <span>Já tem uma conta cadastrada?</span>
+            <button type="button" class="auth-text-link" onclick="showAuthView('login')">Entrar agora</button>
+          </div>
+        </form>
+
+        <!-- ── MENU 3: Entrar em Conta Já Existente ────────────── -->
+        <form id="login-form" class="login-form auth-view auth-view-active" autocomplete="off" onsubmit="event.preventDefault();">
+          <div class="lp-form-header">
+            <span class="lp-badge">Acesso ao Sistema</span>
+            <h2 class="lp-panel-title">Entrar na sua Conta</h2>
+            <p class="lp-form-desc">Insira suas credenciais para acessar a plataforma de estoque.</p>
+          </div>
+
+          <div class="form-group">
+            <label for="login-email">E-mail</label>
+            <input type="email" id="login-email" placeholder="seu@email.com" required autocomplete="username" />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Senha</label>
+            <div class="input-eye-wrap">
+              <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password" />
+              <button type="button" class="eye-btn" id="toggle-pw" aria-label="Mostrar senha">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="login-error" class="login-error" style="display:none;"></div>
+
+          <button type="submit" class="btn-luxury" id="login-btn">
+            <span>Entrar no Sistema</span>
+            <div class="btn-spinner" style="display:none;"></div>
+          </button>
+
+          <div class="auth-switch-prompt">
+            <span>Novo por aqui?</span>
+            <button type="button" class="auth-text-link" onclick="showAuthView('collaborator')">Criar como Colaborador</button>
+            <span style="opacity:0.3;">•</span>
+            <button type="button" class="auth-text-link" onclick="showAuthView('organization')">Organização</button>
+          </div>
+        </form>
+
+        <p class="login-footer">Acesso por convite de colaborador ou código de organização autorizado</p>
+      </div>
     </div>
   </div>
 
@@ -84,8 +274,7 @@
             <line x1="52" y1="8" x2="28" y2="20" />
           </svg>
         </div>
-        <span class="sidebar-logo-text">Estoque<span class="brand-dot">.</span>itinerante<span class="brand-sub">Gestão
-            de Eventos</span></span>
+        <span class="sidebar-logo-text" style="font-family:'Playfair Display', Georgia, serif; letter-spacing:0.12em;">ITINERANTE<span class="brand-sub">Gestão de Eventos</span></span>
       </div>
 
       <nav class="sidebar-nav">
@@ -107,6 +296,13 @@
           </svg>
           <span>Estoque</span>
           <span class="nav-badge" id="alert-badge" style="display:none;">0</span>
+        </a>
+        <a href="#" class="nav-item" data-page="patrimonio" id="nav-patrimonio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+          </svg>
+          <span>Patrimônio</span>
+          <span class="nav-badge" id="patrimonio-badge" style="display:none;">0</span>
         </a>
         <a href="#" class="nav-item" data-page="events" id="nav-events">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -141,6 +337,15 @@
           </svg>
           <span>Movimentações</span>
         </a>
+        <a href="#" class="nav-item" data-page="organization" id="nav-organization">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M23 21v-2a4 4 0 00-3-3.87" />
+            <path d="M16 3.13a4 4 0 010 7.75" />
+          </svg>
+          <span>Organização</span>
+        </a>
 
         <!-- ALTERNAR TEMA DENTRO DA NAVBAR -->
         <a href="#" class="nav-item nav-theme-item" id="nav-theme-toggle" onclick="event.preventDefault(); toggleTheme();" title="Alternar Modo Escuro / Claro">
@@ -174,7 +379,7 @@
       <button class="hamburger" id="hamburger-btn" aria-label="Menu">
         <span></span><span></span><span></span>
       </button>
-      <span class="mobile-logo">Estoque Itinerante</span>
+      <span class="mobile-logo" style="font-family:'Playfair Display', Georgia, serif; letter-spacing:0.1em;">ITINERANTE</span>
       <div class="mobile-alerts" id="mobile-alert-dot" style="display:none;"></div>
     </header>
 
@@ -260,7 +465,7 @@
         <!-- Critical stock alert table -->
         <div class="section-card" id="dash-alerts-section" style="display:none;">
           <div class="section-header">
-            <h3>⚠️ Itens com Estoque Crítico</h3>
+            <h3>Itens com Estoque Crítico</h3>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -348,26 +553,159 @@
           </select>
         </div>
 
+
+        <!-- Drawer: Equipamentos -->
+        <div class="inv-drawer" id="inv-drawer-equipamentos">
+          <button class="inv-drawer-header" onclick="toggleInvDrawer('equipamentos')" aria-expanded="true" aria-controls="inv-drawer-equipamentos-body">
+            <div class="inv-drawer-header-left">
+              <div class="inv-drawer-icon inv-icon-equip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+                </svg>
+              </div>
+              <div>
+                <span class="inv-drawer-title">Equipamentos</span>
+                <span class="inv-drawer-subtitle">Máquinas, utensílios e estrutura</span>
+              </div>
+            </div>
+            <div class="inv-drawer-header-right">
+              <span class="inv-drawer-count" id="inv-drawer-equip-count">0 itens</span>
+              <span class="inv-drawer-critical" id="inv-drawer-equip-critical" style="display:none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span id="inv-drawer-equip-critical-num">0</span> crítico(s)
+              </span>
+              <svg class="inv-drawer-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </div>
+          </button>
+          <div class="inv-drawer-body" id="inv-drawer-equipamentos-body">
+            <div class="table-wrap">
+              <table class="data-table inv-drawer-table">
+                <thead>
+                  <tr>
+                    <th style="width:44px"></th>
+                    <th>Produto</th>
+                    <th>Categoria</th>
+                    <th>Un.</th>
+                    <th>Quantidade</th>
+                    <th>Mínimo</th>
+                    <th>Últ. Preço</th>
+                    <th>Preço Médio</th>
+                    <th>Melhor Preço</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="inventory-tbody-equipamentos">
+                  <tr><td colspan="11" class="empty-cell">Carregando...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drawer: Insumos -->
+        <div class="inv-drawer" id="inv-drawer-insumos">
+          <button class="inv-drawer-header" onclick="toggleInvDrawer('insumos')" aria-expanded="true" aria-controls="inv-drawer-insumos-body">
+            <div class="inv-drawer-header-left">
+              <div class="inv-drawer-icon inv-icon-insumos">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                  <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                  <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+                  <line x1="6" y1="1" x2="6" y2="4"/>
+                  <line x1="10" y1="1" x2="10" y2="4"/>
+                  <line x1="14" y1="1" x2="14" y2="4"/>
+                </svg>
+              </div>
+              <div>
+                <span class="inv-drawer-title">Insumos</span>
+                <span class="inv-drawer-subtitle">Bebidas, descartáveis e complementos</span>
+              </div>
+            </div>
+            <div class="inv-drawer-header-right">
+              <span class="inv-drawer-count" id="inv-drawer-insumos-count">0 itens</span>
+              <span class="inv-drawer-critical" id="inv-drawer-insumos-critical" style="display:none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span id="inv-drawer-insumos-critical-num">0</span> crítico(s)
+              </span>
+              <svg class="inv-drawer-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </div>
+          </button>
+          <div class="inv-drawer-body" id="inv-drawer-insumos-body">
+            <div class="table-wrap">
+              <table class="data-table inv-drawer-table">
+                <thead>
+                  <tr>
+                    <th style="width:44px"></th>
+                    <th>Produto</th>
+                    <th>Categoria</th>
+                    <th>Un.</th>
+                    <th>Quantidade</th>
+                    <th>Mínimo</th>
+                    <th>Últ. Preço</th>
+                    <th>Preço Médio</th>
+                    <th>Melhor Preço</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="inventory-tbody-insumos">
+                  <tr><td colspan="11" class="empty-cell">Carregando...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- hidden anchor kept for compatibility with code that reads 'inventory-tbody' -->
+        <tbody id="inventory-tbody" style="display:none;"></tbody>
+      </div>
+
+      <!-- ==================== PATRIMÔNIO PAGE ==================== -->
+      <div id="page-patrimonio" class="page">
+        <div class="page-header">
+          <div>
+            <h2>Gestão de Patrimônio</h2>
+            <p style="color:var(--text-muted); font-size:0.875rem; margin-top:2px;">
+              Rastreamento individual de equipamentos por código de série. Controle de alocação em eventos e responsáveis.
+            </p>
+          </div>
+          <button class="btn btn-primary" onclick="openAssetModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Novo Ativo
+          </button>
+        </div>
+
+        <!-- Busca de Ativos -->
+        <div class="filter-bar" style="margin-bottom:16px;">
+          <div class="search-wrap" style="flex:1;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="patrimonio-search" placeholder="Buscar por código ou equipamento..." oninput="renderPatrimonio()" />
+          </div>
+        </div>
+
         <div class="section-card">
           <div class="table-wrap">
-            <table class="data-table" id="inventory-table">
+            <table class="data-table" id="patrimonio-table">
               <thead>
                 <tr>
-                  <th>Produto</th>
-                  <th>Categoria</th>
-                  <th>Un.</th>
-                  <th>Quantidade</th>
-                  <th>Mínimo</th>
-                  <th>Últ. Preço</th>
-                  <th>Preço Médio</th>
-                  <th>Melhor Preço</th>
+                  <th>Código</th>
+                  <th>Equipamento</th>
                   <th>Status</th>
-                  <th>Ações</th>
+                  <th>Evento Atual</th>
+                  <th>Responsável</th>
+                  <th style="text-align:right;">Ações</th>
                 </tr>
               </thead>
-              <tbody id="inventory-tbody">
+              <tbody id="patrimonio-tbody">
                 <tr>
-                  <td colspan="10" class="empty-cell">Nenhum item cadastrado. Clique em "Novo Item" para começar.</td>
+                  <td colspan="6" class="empty-cell">Carregando ativos...</td>
                 </tr>
               </tbody>
             </table>
@@ -380,6 +718,23 @@
         <div class="page-header">
           <h2>Eventos</h2>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-secondary" onclick="openImportExcelModal()" title="Importar eventos ou lista de materiais de arquivo Excel (.xlsx, .xls, .csv)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="12" y1="18" x2="12" y2="12"/>
+                <line x1="9" y1="15" x2="15" y2="15"/>
+              </svg>
+              Importar Excel
+            </button>
+            <button class="btn btn-secondary" onclick="exportEventsExcel()" title="Exportar relatório completo de eventos e materiais em Excel (.xlsx)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Exportar Excel
+            </button>
             <button class="btn btn-outline" onclick="generateCollaboratorLink()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
                 <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
@@ -398,11 +753,25 @@
         </div>
 
         <div class="filter-bar">
+          <div class="search-wrap" style="max-width:240px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input type="text" id="event-search" placeholder="Buscar evento..." oninput="renderEvents()" />
+          </div>
           <select id="event-status-filter" onchange="renderEvents()" class="filter-select">
-            <option value="">Todos</option>
+            <option value="">Todos os status</option>
             <option value="open">Abertos</option>
             <option value="in_progress">Em andamento</option>
+            <option value="returned_pending">Aguardando Baixa</option>
             <option value="closed">Encerrados</option>
+          </select>
+          <select id="event-tag-filter" onchange="renderEvents()" class="filter-select">
+            <option value="">Todas as etiquetas</option>
+          </select>
+          <select id="event-member-filter" onchange="renderEvents()" class="filter-select">
+            <option value="">Todos os membros</option>
           </select>
 
           <div id="batch-actions-bar"
@@ -414,7 +783,10 @@
             </label>
             <span id="batch-selected-count" style="font-size:0.85rem; font-weight:700; color:var(--brown-mid);">0
               selecionados</span>
-            <button class="btn btn-primary btn-sm" onclick="openBatchCloseModal()">⚡ Dar Baixa nos Selecionados</button>
+            <button class="btn btn-primary btn-sm" onclick="openBatchCloseModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:3px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Dar Baixa nos Selecionados
+            </button>
           </div>
         </div>
 
@@ -696,12 +1068,210 @@
         </div>
       </div>
 
+      <!-- ==================== ORGANIZATION PAGE ==================== -->
+      <div id="page-organization" class="page">
+        <div class="page-header">
+          <div>
+            <h2>Organização & Equipe</h2>
+            <p style="font-size:0.875rem; color:var(--text-muted); margin-top:2px;">
+              Gerencie os colaboradores da organização e defina exatamente o que cada membro pode visualizar e operar no sistema.
+            </p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="copyOrganizationInviteLink()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
+              </svg>
+              Copiar Link de Convite
+            </button>
+            <button class="btn btn-primary" onclick="openMemberModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Convidar Membro
+            </button>
+          </div>
+        </div>
+
+        <div class="stats-grid" style="margin-bottom:24px;">
+          <div class="stat-card">
+            <div class="stat-icon brown">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M23 21v-2a4 4 0 00-3-3.87" />
+                <path d="M16 3.13a4 4 0 010 7.75" />
+              </svg>
+            </div>
+            <div class="stat-info">
+              <span class="stat-label">Total de Membros</span>
+              <span class="stat-value" id="stat-org-total">0</span>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon green">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 14 14" />
+              </svg>
+            </div>
+            <div class="stat-info">
+              <span class="stat-label">Membros Ativos</span>
+              <span class="stat-value" id="stat-org-active">0</span>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+              </svg>
+            </div>
+            <div class="stat-info">
+              <span class="stat-label">Administradores</span>
+              <span class="stat-value" id="stat-org-admins">1</span>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon red">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+              </svg>
+            </div>
+            <div class="stat-info">
+              <span class="stat-label">Eventos Atribuídos</span>
+              <span class="stat-value" id="stat-org-events">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input type="text" id="member-search" placeholder="Buscar por nome ou e-mail..." oninput="renderOrganizationMembers()" />
+          </div>
+          <select id="member-role-filter" onchange="renderOrganizationMembers()" class="filter-select">
+            <option value="">Todos os cargos</option>
+            <option value="admin">Administrador</option>
+            <option value="gerente">Gerente de Operações</option>
+            <option value="colaborador">Colaborador de Eventos</option>
+            <option value="estoquista">Operador de Estoque</option>
+            <option value="financeiro">Financeiro</option>
+            <option value="personalizado">Personalizado</option>
+          </select>
+        </div>
+
+        <div class="section-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Membro</th>
+                  <th>E-mail</th>
+                  <th>Cargo</th>
+                  <th>Status</th>
+                  <th>Permissões de Visualização</th>
+                  <th style="text-align:right;">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="organization-tbody">
+                <!-- Populado dinamicamente via renderOrganizationMembers() -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
     </main>
   </div>
 
   <!-- ==================== MODALS ==================== -->
 
+  <!-- Asset Modal -->
+  <div class="modal-overlay" id="asset-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="asset-modal-title">Novo Ativo de Patrimônio</h3>
+        <button class="modal-close" onclick="closeModal('asset-modal')">✕</button>
+      </div>
+      <form id="asset-form" class="modal-form" onsubmit="saveAsset(event)">
+        <input type="hidden" id="asset-id" />
+        <div class="form-group">
+          <label for="asset-code">Código do Ativo / Nº de Série *</label>
+          <input type="text" id="asset-code" required placeholder="Ex: B0001" />
+        </div>
+        <div class="form-group">
+          <label for="asset-item">Equipamento *</label>
+          <select id="asset-item" required>
+            <option value="">Selecione o item do catálogo...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="asset-status">Onde o equipamento está?</label>
+          <select id="asset-status" onchange="onAssetStatusChange()">
+            <option value="available">No estoque</option>
+            <option value="in_event">Em Evento</option>
+          </select>
+        </div>
+        <div id="asset-location-fields" style="display:none;">
+          <div class="form-group">
+            <label for="asset-current-event">Evento Atual *</label>
+            <select id="asset-current-event" onchange="onAssetEventChange()">
+              <option value="">Selecione o evento...</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="asset-current-responsible">Responsável pelo Evento *</label>
+            <select id="asset-current-responsible">
+              <option value="">Selecione o responsável...</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('asset-modal')">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="asset-submit-btn">Salvar Ativo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Asset Assign Modal -->
+  <div class="modal-overlay" id="asset-assign-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Atribuir Ativo a Evento</h3>
+        <button class="modal-close" onclick="closeModal('asset-assign-modal')">✕</button>
+      </div>
+      <form id="asset-assign-form" class="modal-form" onsubmit="confirmAssetAssignment(event)">
+        <input type="hidden" id="assign-asset-id" />
+        <div class="form-group">
+          <label for="assign-event">Evento *</label>
+          <select id="assign-event" required>
+            <option value="">Selecione um evento aberto...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="assign-responsible">Responsável *</label>
+          <select id="assign-responsible" required>
+            <option value="">Selecione o colaborador...</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('asset-assign-modal')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Confirmar Atribuição</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Item Modal -->
+
   <div class="modal-overlay" id="item-modal" style="display:none;">
     <div class="modal">
       <div class="modal-header">
@@ -752,6 +1322,24 @@
             <input type="number" id="item-last-price" min="0" step="0.01" placeholder="0,00" />
           </div>
           <div class="form-group">
+            <label for="item-ipi">IPI (%)</label>
+            <input type="number" id="item-ipi" min="0" step="0.01" placeholder="0" />
+          </div>
+          <div class="form-group">
+            <label for="item-icms">ICMS (%)</label>
+            <input type="number" id="item-icms" min="0" step="0.01" placeholder="0" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="item-iss">ISS (%)</label>
+            <input type="number" id="item-iss" min="0" step="0.01" placeholder="0" />
+          </div>
+          <div class="form-group">
+            <label for="item-freight">Frete Total (R$)</label>
+            <input type="number" id="item-freight" min="0" step="0.01" placeholder="0,00" />
+          </div>
+          <div class="form-group">
             <label for="item-notes">Observações</label>
             <input type="text" id="item-notes" placeholder="Observações opcionais" />
           </div>
@@ -764,17 +1352,25 @@
     </div>
   </div>
 
-  <!-- Event Modal -->
+  <!-- Event Modal (Trello Style) -->
   <div class="modal-overlay" id="event-modal" style="display:none;">
-    <div class="modal modal-lg">
-      <div class="modal-header">
-        <h3 id="event-modal-title">Novo Evento</h3>
+    <div class="modal modal-lg trello-modal-card">
+      <div id="event-modal-cover-preview" class="trello-modal-cover" style="display:none;">
+        <button type="button" class="trello-cover-remove-btn" onclick="removeEventCover()" title="Remover capa">✕ Remover Capa</button>
+      </div>
+      <div class="modal-header" style="position:relative;">
+        <div>
+          <h3 id="event-modal-title">Novo Evento</h3>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Na lista de <strong>Eventos da Organização</strong></span>
+        </div>
         <button class="modal-close" onclick="closeModal('event-modal')">✕</button>
       </div>
       <form id="event-form" class="modal-form" onsubmit="saveEvent(event)">
         <input type="hidden" id="event-id" />
+
+        <!-- Top row: Name, Date, Responsible -->
         <div class="form-row">
-          <div class="form-group">
+          <div class="form-group" style="flex:2;">
             <label for="event-name">Nome do Evento *</label>
             <input type="text" id="event-name" required placeholder="Ex: Evento Corporativo ABC" />
           </div>
@@ -783,19 +1379,155 @@
             <input type="date" id="event-date" required />
           </div>
           <div class="form-group">
-            <label for="event-responsible">Responsável *</label>
+            <label for="event-responsible">Responsável Geral *</label>
             <input type="text" id="event-responsible" required placeholder="Nome do responsável" />
           </div>
         </div>
+
+        <!-- Trello Badges Row: Tags & Members -->
+        <div class="trello-badges-row">
+          <!-- Etiquetas / Tags -->
+          <div class="trello-badge-col">
+            <label class="trello-subheading">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+              Etiquetas (Tags)
+            </label>
+            <div class="trello-tags-container" id="event-form-tags-list">
+              <!-- active tags rendered here -->
+            </div>
+            <div style="position:relative; display:inline-block; margin-top:4px;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="toggleTagPickerPopover(event)">
+                + Adicionar Etiqueta
+              </button>
+              <!-- Trello Tag Picker Popover -->
+              <div id="trello-tag-picker" class="trello-popover" style="display:none;">
+                <div class="trello-popover-header">
+                  <span>Etiquetas</span>
+                  <button type="button" class="trello-popover-close" onclick="closeTagPickerPopover()">✕</button>
+                </div>
+                <div class="trello-popover-body">
+                  <div class="trello-color-grid">
+                    <button type="button" class="trello-color-btn" style="background:#22c55e;" data-color="#22c55e" data-name="Verde" onclick="selectTagColor('#22c55e', 'Verde')" title="Verde"></button>
+                    <button type="button" class="trello-color-btn" style="background:#eab308;" data-color="#eab308" data-name="Amarelo" onclick="selectTagColor('#eab308', 'Amarelo')" title="Amarelo"></button>
+                    <button type="button" class="trello-color-btn" style="background:#f97316;" data-color="#f97316" data-name="Laranja" onclick="selectTagColor('#f97316', 'Laranja')" title="Laranja"></button>
+                    <button type="button" class="trello-color-btn" style="background:#ef4444;" data-color="#ef4444" data-name="Vermelho" onclick="selectTagColor('#ef4444', 'Vermelho')" title="Vermelho"></button>
+                    <button type="button" class="trello-color-btn" style="background:#a855f7;" data-color="#a855f7" data-name="Roxo" onclick="selectTagColor('#a855f7', 'Roxo')" title="Roxo"></button>
+                    <button type="button" class="trello-color-btn" style="background:#3b82f6;" data-color="#3b82f6" data-name="Azul" onclick="selectTagColor('#3b82f6', 'Azul')" title="Azul"></button>
+                    <button type="button" class="trello-color-btn" style="background:#14b8a6;" data-color="#14b8a6" data-name="Ciano" onclick="selectTagColor('#14b8a6', 'Ciano')" title="Ciano"></button>
+                    <button type="button" class="trello-color-btn" style="background:#84cc16;" data-color="#84cc16" data-name="Lima" onclick="selectTagColor('#84cc16', 'Lima')" title="Lima"></button>
+                    <button type="button" class="trello-color-btn" style="background:#ec4899;" data-color="#ec4899" data-name="Rosa" onclick="selectTagColor('#ec4899', 'Rosa')" title="Rosa"></button>
+                    <button type="button" class="trello-color-btn" style="background:#64748b;" data-color="#64748b" data-name="Cinza" onclick="selectTagColor('#64748b', 'Cinza')" title="Cinza"></button>
+                  </div>
+                  <div style="margin-top:10px; display:flex; gap:6px;">
+                    <input type="text" id="trello-custom-tag-name" placeholder="Nome da etiqueta..." style="font-size:0.8rem; padding:4px 8px; flex:1;" />
+                    <button type="button" class="btn btn-primary btn-xs" onclick="addCustomTagFromPicker()">Criar</button>
+                  </div>
+                  <div style="margin-top:10px; border-top:1px solid var(--border-light); padding-top:8px;">
+                    <span style="font-size:0.75rem; font-weight:700; color:var(--text-muted);">Sugestões Rápidas:</span>
+                    <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
+                      <span class="trello-quick-tag" onclick="quickAddTag('VIP', '#eab308')">🏆 VIP</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Corporativo', '#3b82f6')">🏢 Corporativo</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Casamento', '#ec4899')">🥂 Casamento</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Urgente', '#ef4444')">🚨 Urgente</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Coffee Break', '#22c55e')">🍵 Coffee</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Membros da Organização -->
+          <div class="trello-badge-col">
+            <label class="trello-subheading">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              Membros no Evento
+            </label>
+            <div class="trello-members-container" id="event-form-members-list">
+              <!-- active assigned members -->
+            </div>
+            <div style="position:relative; display:inline-block; margin-top:4px;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="toggleMemberPickerPopover(event)">
+                + Atribuir Membro
+              </button>
+              <div id="trello-member-picker" class="trello-popover" style="display:none;">
+                <div class="trello-popover-header">
+                  <span>Membros da Organização</span>
+                  <button type="button" class="trello-popover-close" onclick="closeMemberPickerPopover()">✕</button>
+                </div>
+                <div class="trello-popover-body" id="trello-member-picker-list">
+                  <!-- list of org members with checkboxes -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Local & Google Maps Embed -->
+        <div class="trello-section">
+          <div class="form-row">
+            <div class="form-group" style="flex:2;">
+              <label for="event-location">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Local / Endereço *
+              </label>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="text" id="event-location" style="flex:1;" required placeholder="Ex: Av. Paulista, 1000 - Bela Vista, São Paulo" oninput="onEventLocationInput(this.value)" />
+                <a id="event-open-gmaps-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-gmaps-icon" style="display:none;" title="Abrir localização no Google Maps" aria-label="Abrir no Google Maps">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+                    <circle cx="12" cy="9" r="2.5"/>
+                  </svg>
+                </a>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="event-station">Estação / Ponto</label>
+              <input type="text" id="event-station" placeholder="Ex: Estação de Café 01" />
+            </div>
+          </div>
+
+          <!-- Google Maps Embed Container -->
+          <div id="event-map-container" class="trello-map-container" style="display:none;">
+            <iframe id="event-map-iframe" class="trello-map-iframe" src="" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+          </div>
+        </div>
+
+        <!-- Fotos & Anexos (Trello Style) -->
+        <div class="trello-section">
+          <div class="section-header" style="margin-bottom:8px;">
+            <h4 style="display:flex; align-items:center; gap:6px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              Fotos & Anexos
+            </h4>
+            <label class="btn btn-outline btn-xs" style="cursor:pointer; margin:0;">
+              <span>+ Anexar Foto / Arquivo</span>
+              <input type="file" id="event-attachment-input" multiple accept="image/*,.pdf,.doc,.docx" style="display:none;" onchange="handleEventFileUpload(event)" />
+            </label>
+          </div>
+          <div id="event-attachments-grid" class="trello-attachments-grid">
+            <!-- uploaded attachments rendered here -->
+          </div>
+        </div>
+
         <div class="form-group">
-          <label for="event-notes">Observações</label>
-          <input type="text" id="event-notes" placeholder="Observações do evento" />
+          <label for="event-notes">Observações / Detalhes</label>
+          <textarea id="event-notes" rows="2" placeholder="Observações e instruções do evento..." style="width:100%; border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 12px; font-family:inherit; background:var(--white); color:var(--text-primary); resize:vertical;"></textarea>
         </div>
 
         <div class="event-items-section">
-          <div class="section-header" style="margin-bottom:12px;">
-            <h4>Itens do Evento</h4>
-            <button type="button" class="btn btn-outline btn-sm" onclick="addEventItemRow()">+ Adicionar Item</button>
+          <div class="section-header" style="margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <h4>Itens e Insumos do Estoque</h4>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openImportExcelModal(true)" title="Importar itens de planilha para este evento">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle; margin-right:4px;">
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                </svg>
+                Importar do Excel
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="addEventItemRow()">+ Adicionar Item</button>
+            </div>
           </div>
           <div id="event-items-list">
             <!-- rows added dynamically -->
@@ -805,6 +1537,288 @@
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" onclick="closeModal('event-modal')">Cancelar</button>
           <button type="submit" class="btn btn-primary">Salvar Evento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import Excel Modal -->
+  <div class="modal-overlay" id="import-excel-modal" style="display:none;">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="background:#107c41; color:#fff; width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1.1rem; box-shadow:0 2px 8px rgba(16,124,65,0.25);">
+            X
+          </div>
+          <div>
+            <h3 style="margin:0;">Importar Dados de Excel (.xlsx, .xls)</h3>
+            <span style="font-size:0.8rem; color:var(--text-muted);">Puxa eventos, lista de materiais, fatores de correção e quantidades automaticamente</span>
+          </div>
+        </div>
+        <button class="modal-close" onclick="closeModal('import-excel-modal')">✕</button>
+      </div>
+
+      <div class="modal-form" style="padding-top:8px;">
+        <!-- Dropzone / File Picker -->
+        <div class="excel-dropzone" id="excel-dropzone" onclick="document.getElementById('excel-file-input').click()">
+          <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleExcelFileSelect(event)" />
+          <div class="excel-dropzone-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#107c41" stroke-width="2" width="42" height="42">
+              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <line x1="9" y1="15" x2="15" y2="15"/>
+            </svg>
+          </div>
+          <div class="excel-dropzone-text">
+            <strong style="font-size:1rem; color:var(--brown-dark);">Clique para selecionar ou arraste o arquivo Excel (.xlsx)</strong>
+            <p style="margin:4px 0 0 0; color:var(--text-muted); font-size:0.85rem;">
+              Compatível com sua planilha de materiais e fatores (ex: <em>AJUSTE MATHEUS.xlsx</em>) ou ordens de evento
+            </p>
+          </div>
+          <div id="excel-file-badge" class="excel-file-badge" style="display:none;"></div>
+        </div>
+
+        <!-- Event Details Fields (shown once file is parsed) -->
+        <div id="excel-parsed-section" style="display:none; margin-top:16px;">
+          <div class="form-row">
+            <div class="form-group" style="flex:2;">
+              <label for="import-event-name">Nome do Evento *</label>
+              <input type="text" id="import-event-name" required placeholder="Ex: Evento Corporativo Especial" />
+            </div>
+            <div class="form-group">
+              <label for="import-event-date">Data do Evento *</label>
+              <input type="date" id="import-event-date" required />
+            </div>
+            <div class="form-group">
+              <label for="import-event-responsible">Responsável *</label>
+              <input type="text" id="import-event-responsible" placeholder="Nome do responsável" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group" style="flex:2;">
+              <label for="import-event-location">Local / Endereço</label>
+              <input type="text" id="import-event-location" placeholder="Ex: Av. Paulista, 1000 - São Paulo" />
+            </div>
+            <div class="form-group">
+              <label for="import-event-station">Estação / Ponto</label>
+              <input type="text" id="import-event-station" placeholder="Ex: Ponto de Café 01" />
+            </div>
+          </div>
+
+          <!-- Preview of parsed items -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+            <h4 style="margin:0; display:flex; align-items:center; gap:8px;">
+              <span>Materiais Identificados na Planilha</span>
+              <span class="badge" id="excel-parsed-count" style="background:var(--cream-dark); color:var(--brown-dark);">0 itens</span>
+            </h4>
+            <div style="font-size:0.8rem; color:var(--text-muted);">
+              Você pode desmarcar itens ou ajustar as quantidades a serem levadas
+            </div>
+          </div>
+
+          <div class="table-wrap" style="max-height:320px; overflow-y:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm);">
+            <table class="data-table" id="excel-preview-table">
+              <thead>
+                <tr>
+                  <th style="width:36px; text-align:center;"><input type="checkbox" id="excel-preview-select-all" checked onchange="toggleExcelPreviewSelectAll(this.checked)" /></th>
+                  <th>Material / Item</th>
+                  <th>Unidade</th>
+                  <th>Preço Compra (R$)</th>
+                  <th>Fator Correção</th>
+                  <th>R$ Unitário</th>
+                  <th style="width:130px;">Qtd. Levada</th>
+                  <th style="text-align:right;">Custo Est.</th>
+                </tr>
+              </thead>
+              <tbody id="excel-preview-tbody">
+                <!-- dinamicamente populado -->
+              </tbody>
+              <tfoot>
+                <tr style="background:var(--cream); font-weight:700;">
+                  <td colspan="7" style="text-align:right; padding:10px;">Total Estimado dos Itens Selecionados:</td>
+                  <td style="text-align:right; padding:10px; color:var(--brown-dark);" id="excel-preview-total-cost">R$ 0,00</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div style="margin-top:12px; display:flex; gap:12px; align-items:center;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer; user-select:none;">
+              <input type="checkbox" id="excel-sync-inventory" checked />
+              <span>Sincronizar itens com o Catálogo do Estoque (cadastrar automaticamente se ainda não existirem)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-actions" style="margin-top:20px; justify-content:space-between;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('import-excel-modal')">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="excel-import-btn" disabled onclick="confirmImportExcel()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
+            Confirmar e Criar Evento
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Member Modal (Organização) -->
+  <div class="modal-overlay" id="member-modal" style="display:none;">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="member-modal-title">Convidar Membro para a Organização</h3>
+        <button class="modal-close" onclick="closeModal('member-modal')">✕</button>
+      </div>
+      <form id="member-form" class="modal-form" onsubmit="saveMember(event)">
+        <input type="hidden" id="member-id" />
+
+        <div class="form-row">
+          <div class="form-group" style="flex:1.5;">
+            <label for="member-name">Nome Completo *</label>
+            <input type="text" id="member-name" required placeholder="Ex: Carlos Silva" />
+          </div>
+          <div class="form-group" style="flex:1.5;">
+            <label for="member-email">E-mail *</label>
+            <input type="email" id="member-email" required placeholder="carlos@empresa.com" />
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label for="member-role">Cargo / Perfil</label>
+            <select id="member-role" onchange="onMemberRolePresetChange(this.value)">
+              <option value="admin">Administrador (Total)</option>
+              <option value="gerente">Gerente de Operações</option>
+              <option value="colaborador" selected>Colaborador de Eventos</option>
+              <option value="estoquista">Operador de Estoque</option>
+              <option value="financeiro">Analista Financeiro</option>
+              <option value="personalizado">Personalizado</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="margin-top:16px; margin-bottom:12px;">
+          <h4 style="font-size:0.95rem; font-weight:700; color:var(--brown-dark); margin-bottom:4px;">
+            Permissões de Visualização e Operação
+          </h4>
+          <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">
+            Selecione detalhadamente o que este membro poderá ver e realizar dentro da sua organização:
+          </p>
+
+          <div class="perm-grid">
+            <label class="perm-card">
+              <input type="checkbox" id="perm-dashboard" name="permissions" value="dashboard" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                  Dashboard
+                </span>
+                <span class="perm-desc">Visualizar métricas gerais, alertas e resumo</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-inventory" name="permissions" value="inventory" checked />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                  Ver Estoque
+                </span>
+                <span class="perm-desc">Consultar catálogo de produtos e saldos</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-inventory-manage" name="permissions" value="inventory_manage" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 113 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  Gerenciar Estoque
+                </span>
+                <span class="perm-desc">Cadastrar, editar e excluir itens do estoque</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-equipamentos" name="permissions" value="equipamentos" checked />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                  Equipamentos
+                </span>
+                <span class="perm-desc">Checklist de conferência e devolução</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-events" name="permissions" value="events" checked />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                  Ver Eventos
+                </span>
+                <span class="perm-desc">Consultar eventos, mapas e colaboradores</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-events-manage" name="permissions" value="events_manage" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  Gerenciar Eventos
+                </span>
+                <span class="perm-desc">Criar, editar e dar baixa em eventos</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-financial" name="permissions" value="financial" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" /></svg>
+                  Financeiro
+                </span>
+                <span class="perm-desc">Ver custos, faturamento e exportar relatórios</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-charts" name="permissions" value="charts" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></svg>
+                  Gráficos
+                </span>
+                <span class="perm-desc">Acessar gráficos e inteligência de dados</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-movements" name="permissions" value="movements" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 014-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 01-4 4H3" /></svg>
+                  Movimentações
+                </span>
+                <span class="perm-desc">Histórico e registro de entradas/saídas</span>
+              </div>
+            </label>
+
+            <label class="perm-card">
+              <input type="checkbox" id="perm-organization" name="permissions" value="organization" />
+              <div class="perm-info">
+                <span class="perm-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 00-3-3.87" /><path d="M16 3.13a4 4 0 010 7.75" /></svg>
+                  Gestão da Organização
+                </span>
+                <span class="perm-desc">Convidar pessoas e alterar permissões</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('member-modal')">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="member-submit-btn">Salvar Permissões</button>
         </div>
       </form>
     </div>
@@ -836,15 +1850,39 @@
         <div class="form-row">
           <div class="form-group">
             <label for="mov-quantity">Quantidade *</label>
-            <input type="number" id="mov-quantity" required min="0.01" step="0.01" placeholder="0" />
+            <input type="number" id="mov-quantity" required min="0.01" step="0.01" placeholder="0" oninput="updateMovementCostPreview()" />
           </div>
           <div class="form-group">
-            <label for="mov-price">Preço Unit. (R$)</label>
-            <input type="number" id="mov-price" min="0" step="0.01" placeholder="0,00" />
+            <label for="mov-price">Preço Unit. Base (R$)</label>
+            <input type="number" id="mov-price" min="0" step="0.01" placeholder="0,00" oninput="updateMovementCostPreview()" />
           </div>
           <div class="form-group">
             <label for="mov-date">Data</label>
             <input type="date" id="mov-date" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mov-ipi">IPI (%)</label>
+            <input type="number" id="mov-ipi" min="0" step="0.01" placeholder="0" oninput="updateMovementCostPreview()" />
+          </div>
+          <div class="form-group">
+            <label for="mov-icms">ICMS (%)</label>
+            <input type="number" id="mov-icms" min="0" step="0.01" placeholder="0" oninput="updateMovementCostPreview()" />
+          </div>
+          <div class="form-group">
+            <label for="mov-iss">ISS (%)</label>
+            <input type="number" id="mov-iss" min="0" step="0.01" placeholder="0" oninput="updateMovementCostPreview()" />
+          </div>
+          <div class="form-group">
+            <label for="mov-freight">Frete Total (R$)</label>
+            <input type="number" id="mov-freight" min="0" step="0.01" placeholder="0,00" oninput="updateMovementCostPreview()" />
+          </div>
+        </div>
+        <div class="form-group">
+          <div id="mov-cost-preview" style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; background:var(--surface-alt); border:1px solid var(--border-light); border-radius:var(--radius-sm); padding:10px 12px; font-weight:700;">
+            <span>Custo final/un: R$ 0,00</span>
+            <span>Total: R$ 0,00</span>
           </div>
         </div>
         <div class="form-group">
@@ -859,11 +1897,15 @@
     </div>
   </div>
 
-  <!-- Event Detail Modal -->
+  <!-- Event Detail Modal (Trello Style) -->
   <div class="modal-overlay" id="event-detail-modal" style="display:none;">
-    <div class="modal modal-lg">
+    <div class="modal modal-lg trello-modal-card">
+      <div id="event-detail-cover" class="trello-modal-cover" style="display:none;"></div>
       <div class="modal-header">
-        <h3 id="event-detail-title">Detalhes do Evento</h3>
+        <div>
+          <h3 id="event-detail-title">Detalhes do Evento</h3>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Na lista de <strong>Eventos da Organização</strong></span>
+        </div>
         <button class="modal-close" onclick="closeModal('event-detail-modal')">✕</button>
       </div>
       <div id="event-detail-content" class="modal-form"></div>
@@ -874,7 +1916,7 @@
   <div class="modal-overlay" id="batch-close-modal" style="display:none;">
     <div class="modal modal-lg">
       <div class="modal-header">
-        <h3>⚡ Baixa em Lote de Eventos</h3>
+        <h3 style="display:flex; align-items:center; gap:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Baixa em Lote de Eventos</h3>
         <button class="modal-close" onclick="closeModal('batch-close-modal')">✕</button>
       </div>
       <div id="batch-close-content" class="modal-form"></div>
@@ -920,7 +1962,7 @@
       });
     })();
   </script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=20260905-02"></script>
 
 </body>
 

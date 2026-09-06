@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Estoque Itinerante — Retorno de Evento</title>
-  <meta name="description" content="Informe o que retornou do evento para o sistema de estoque." />
+  <meta name="description" content="Informe o que retornou do evento para o sistema de estoque com facilidade e conferência precisa." />
   <link rel="stylesheet" href="style.css" />
   <style>
     body {
@@ -21,7 +21,7 @@
       border-radius: var(--radius-xl);
       padding: 36px;
       width: 100%;
-      max-width: 640px;
+      max-width: 680px;
       box-shadow: 0 20px 40px rgba(0,0,0,0.4);
       animation: slideUp 0.4s ease;
     }
@@ -29,44 +29,79 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
       padding-bottom: 16px;
       border-bottom: 1px solid var(--border-light);
     }
     .event-pub-logo svg { width: 36px; height: 36px; color: var(--brown-mid); }
     .event-pub-logo span { font-family: 'Playfair Display', Georgia, serif; font-size: 1.3rem; color: var(--brown-dark); font-weight: 700; }
     .event-pub-title { font-size: 1.6rem; font-weight: 700; color: var(--brown-dark); margin-bottom: 6px; }
-    .event-pub-meta { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .event-pub-meta { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 20px; display: flex; gap: 16px; flex-wrap: wrap; }
     .event-pub-meta span { display: inline-flex; align-items: center; gap: 6px; }
+
+    .instructions-box {
+      margin-bottom: 20px;
+      padding: 12px 16px;
+      background: var(--cream);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-size: 0.875rem;
+      color: var(--text-primary);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .section-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--brown-dark);
+      margin: 20px 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
 
     .items-card-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      margin-bottom: 24px;
+      gap: 10px;
+      margin-bottom: 20px;
     }
 
     .pub-item-card {
       background: var(--off-white);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 16px;
+      padding: 14px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
       flex-wrap: wrap;
+      transition: all 0.2s;
     }
+    .pub-item-card:hover { border-color: var(--brown-mid); }
 
-    .pub-item-info { flex: 1; min-width: 180px; }
-    .pub-item-name { font-size: 1rem; font-weight: 700; color: var(--brown-dark); }
+    .pub-item-info { flex: 1; min-width: 170px; }
+    .pub-item-name { font-size: 0.95rem; font-weight: 700; color: var(--brown-dark); }
     .pub-item-took { font-size: 0.85rem; color: var(--brown-mid); font-weight: 600; margin-top: 2px; }
 
-    .qty-control { display: flex; align-items: center; gap: 8px; }
+    .qty-control {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+    .qty-inputs-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     .qty-control input {
-      width: 90px;
+      width: 85px;
       text-align: center;
-      padding: 8px 10px;
+      padding: 8px;
       border: 1.5px solid var(--border);
       border-radius: var(--radius-sm);
       font-size: 1rem;
@@ -76,24 +111,91 @@
       outline: none;
     }
     .qty-control input:focus { border-color: var(--brown-mid); box-shadow: 0 0 0 3px rgba(107,58,42,0.12); }
-    .qty-btn {
-      width: 34px; height: 34px;
+    .qty-control select {
+      padding: 8px 6px;
       border: 1.5px solid var(--border);
-      background: var(--white);
       border-radius: var(--radius-sm);
-      font-size: 1.2rem;
-      font-weight: 700;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--brown-dark);
+      background: var(--white);
       cursor: pointer;
+    }
+    .conv-hint {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    /* Checklist Equipamentos Mobile-Friendly */
+    .pub-equip-card {
+      background: var(--off-white);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.2s;
+    }
+    .pub-equip-card.checked {
+      background: rgba(46, 125, 50, 0.07);
+      border-color: #2e7d32;
+    }
+    .pub-square-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      border: 2.5px solid var(--border);
+      background: var(--white);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: var(--brown-mid);
+      flex-shrink: 0;
       transition: all 0.2s;
     }
-    .qty-btn:hover { background: var(--cream); border-color: var(--brown-light); }
+    .pub-equip-card.checked .pub-square-box {
+      background: #2e7d32;
+      border-color: #2e7d32;
+      color: #fff;
+    }
+    .pub-square-box svg {
+      width: 24px;
+      height: 24px;
+      stroke-width: 3.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      display: none;
+    }
+    .pub-equip-card.checked .pub-square-box svg {
+      display: block;
+    }
+    .pub-equip-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--brown-dark);
+    }
+    .pub-equip-meta {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .pub-equip-badge {
+      margin-left: auto;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 12px;
+      background: var(--border-light);
+      color: var(--text-muted);
+    }
+    .pub-equip-card.checked .pub-equip-badge {
+      background: #2e7d32;
+      color: #fff;
+    }
 
     #loading-state { text-align: center; padding: 48px 16px; color: var(--text-muted); }
-    .section-title { font-size: 0.95rem; font-weight: 700; color: var(--brown-dark); margin-bottom: 12px; }
 
     .event-select-box {
       margin-top: 16px;
@@ -106,7 +208,9 @@
     @media (max-width: 480px) {
       .event-public-card { padding: 24px 16px; }
       .pub-item-card { flex-direction: column; align-items: flex-start; gap: 10px; }
-      .qty-control { width: 100%; justify-content: flex-end; }
+      .qty-control { width: 100%; align-items: flex-start; }
+      .qty-inputs-wrap { width: 100%; }
+      .qty-control input { flex: 1; }
     }
   </style>
 </head>
@@ -126,7 +230,6 @@
     <span>Estoque<span style="color:var(--brown-light)">.</span>itinerante</span>
   </div>
 
-
   <div id="loading-state">
     <div style="width:36px;height:36px;border:3px solid var(--cream);border-top-color:var(--brown-mid);border-radius:50%;animation:spin 0.7s linear infinite;margin:0 auto 12px;"></div>
     Carregando informações do evento...
@@ -135,39 +238,68 @@
   <div id="event-form-wrap" style="display:none;">
     <h1 class="event-pub-title" id="pub-event-name"></h1>
     <div class="event-pub-meta">
-      <span>📅 <strong id="pub-event-date"></strong></span>
-      <span>👤 Responsável: <strong id="pub-event-responsible"></strong></span>
+      <span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <strong id="pub-event-date"></strong>
+      </span>
+      <span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Responsável: <strong id="pub-event-responsible"></strong>
+      </span>
     </div>
 
-    <div style="margin-bottom:20px; padding:12px 16px; background:var(--amber-bg); border:1px solid var(--amber); border-radius:var(--radius-md); font-size:0.875rem; color:var(--text-primary);">
-      ℹ️ <strong>Instruções:</strong> Confira os itens levados abaixo e informe a <strong>quantidade que voltou/sobrou</strong> ao final do evento.
+    <div class="instructions-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--brown-mid)" stroke-width="2" width="20" height="20" style="flex-shrink:0; margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      <div>
+        <strong>Instruções de Retorno:</strong> Informe a quantidade que <strong>voltou</strong>. Você pode preencher tanto em <strong>gramas (g)</strong> quanto em <strong>quilos (kg)</strong>, ou <strong>litros (L) / ml</strong>. Nos equipamentos, basta tocar no quadradinho para marcar o que retornou.
+      </div>
     </div>
 
-    <div class="section-title">📦 Itens do Evento</div>
-    <div class="items-card-list" id="pub-items-list"></div>
-
-    <div class="form-group" style="margin-bottom:24px;">
-      <label for="pub-notes" style="font-size:0.8rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em;">Observações do Retorno (Opcional)</label>
-      <input type="text" id="pub-notes" placeholder="Ex: Sobrou 4L de leite intactos..." style="width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:var(--radius-sm); font-size:0.9rem;" />
+    <!-- Seção de Equipamentos (se houver) -->
+    <div id="pub-equip-section" style="display:none;">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        Checklist de Equipamentos
+      </div>
+      <div class="items-card-list" id="pub-equip-list"></div>
     </div>
 
-    <button type="button" class="btn btn-primary btn-full" id="submit-pub-btn" onclick="submitReturnReport()" style="padding:14px; font-size:1rem;">
-      <span>Enviar Relatório de Retorno ✓</span>
+    <!-- Seção de Insumos e Produtos -->
+    <div id="pub-consumables-section" style="display:none;">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        Insumos e Produtos (Qtd. que Voltou)
+      </div>
+      <div class="items-card-list" id="pub-items-list"></div>
+    </div>
+
+    <div class="form-group" style="margin-bottom:24px; margin-top:16px;">
+      <label for="pub-notes" style="font-size:0.8rem; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em;">Observações do Retorno (Opcional)</label>
+      <input type="text" id="pub-notes" placeholder="Ex: Sobrou 400g de açúcar intacto..." style="width:100%; padding:10px 12px; border:1.5px solid var(--border); border-radius:var(--radius-sm); font-size:0.9rem;" />
+    </div>
+
+    <button type="button" class="btn btn-primary btn-full" id="submit-pub-btn" onclick="submitReturnReport()" style="padding:14px; font-size:1rem; display:flex; align-items:center; justify-content:center; gap:8px;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>
+      <span>Enviar Relatório de Retorno</span>
     </button>
   </div>
 
   <div id="done-state" style="display:none; text-align:center; padding:32px 0;">
-    <div style="font-size:3.5rem; margin-bottom:12px;">✅</div>
+    <div style="width:64px; height:64px; margin:0 auto 16px; border-radius:50%; background:rgba(46,125,50,0.12); color:#2e7d32; display:flex; align-items:center; justify-content:center;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="32" height="32"><polyline points="20 6 9 17 4 12"/></svg>
+    </div>
     <h2 style="color:var(--brown-dark); margin-bottom:8px;">Relatório Enviado com Sucesso!</h2>
     <p style="color:var(--text-secondary); font-size:0.95rem; line-height:1.5;">O administrador recebeu os dados do retorno do evento e fará a conferência para dar a baixa final no estoque.</p>
     <div style="margin-top:20px; padding:12px; background:var(--cream); border-radius:var(--radius-md); font-size:0.85rem; color:var(--brown-mid); font-weight:600;">
-      Você já pode fechar esta página. Obrigado!
+      Você já pode fechar esta página. Obrigado pelo envio!
     </div>
   </div>
 
   <div id="error-state" style="display:none; text-align:center; padding:24px 0;">
-    <div style="font-size:3rem; margin-bottom:12px;">⚠️</div>
-    <h2 style="color:var(--brown-dark); margin-bottom:8px;">Selecione um Evento</h2>
+    <div style="width:56px; height:56px; margin:0 auto 12px; border-radius:50%; background:rgba(211,47,47,0.1); color:#d32f2f; display:flex; align-items:center; justify-content:center;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="28" height="28"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    </div>
+    <h2 style="color:var(--brown-dark); margin-bottom:8px;">Atenção</h2>
     <p style="color:var(--text-muted); font-size:0.9rem;" id="error-msg">Nenhum evento especificado na URL.</p>
     <div id="event-selector-wrap" style="display:none;" class="event-select-box">
       <label for="event-picker" style="font-size:0.85rem; font-weight:700; color:var(--brown-dark); display:block; margin-bottom:8px;">Eventos Disponíveis:</label>
@@ -196,13 +328,31 @@ const db   = getFirestore(app);
 let currentEventDoc = null;
 let eventItems = [];
 let itemsCatalog = [];
+const equipCheckedState = {};
+
 const eventParam = new URLSearchParams(window.location.search).get('id') || new URLSearchParams(window.location.search).get('token');
+
+function convertUnits(val, fromUnit, toUnit) {
+  const v = parseFloat(val) || 0;
+  if (!fromUnit || !toUnit || fromUnit === toUnit) return v;
+  const f = fromUnit.toLowerCase().trim();
+  const t = toUnit.toLowerCase().trim();
+
+  // Massa
+  if (f === 'g' && t === 'kg') return v / 1000;
+  if (f === 'kg' && t === 'g') return v * 1000;
+
+  // Volume
+  if ((f === 'ml' || f === 'mililitros') && (t === 'l' || t === 'litros')) return v / 1000;
+  if ((f === 'l' || f === 'litros') && (t === 'ml' || t === 'mililitros')) return v * 1000;
+
+  return v;
+}
 
 async function init() {
   try {
     try { await signInAnonymously(auth); } catch(e) {}
 
-    // Load items catalog for units
     try {
       const itemSnap = await getDocs(collection(db, 'items'));
       itemsCatalog = itemSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -214,7 +364,6 @@ async function init() {
     }
 
     await loadEventByIdOrToken(eventParam);
-
   } catch(err) {
     console.error("Initialization error:", err);
     showError("Erro ao carregar evento: " + err.message);
@@ -224,26 +373,23 @@ async function init() {
 async function loadEventByIdOrToken(param) {
   currentEventDoc = null;
 
-  // 1. Try direct doc lookup by ID
+  // 1. Direct ID lookup
   try {
-    const directDocRef = doc(db, 'events', param);
-    const directSnap = await getDoc(directDocRef);
+    const directSnap = await getDoc(doc(db, 'events', param));
     if (directSnap.exists()) {
       currentEventDoc = directSnap;
     }
   } catch(e) {}
 
-  // 2. Try query by token or fallback search
+  // 2. Token lookup
   if (!currentEventDoc) {
     try {
       const qSnap = await getDocs(query(collection(db, 'events'), where('token', '==', param)));
-      if (!qSnap.empty) {
-        currentEventDoc = qSnap.docs[0];
-      }
+      if (!qSnap.empty) currentEventDoc = qSnap.docs[0];
     } catch(e) {}
   }
 
-  // 3. Fallback search all events
+  // 3. Fallback scan
   if (!currentEventDoc) {
     try {
       const allSnap = await getDocs(collection(db, 'events'));
@@ -286,7 +432,7 @@ async function handleMissingParam() {
       return;
     }
   } catch(e) {}
-  showError("Nenhum evento especificado na URL. Use o botão '🔗 Link' no painel do evento para copiar a URL correta.");
+  showError("Nenhum evento especificado na URL. Copie o link completo enviado pelo administrador.");
 }
 
 window.loadSelectedEvent = function() {
@@ -297,42 +443,136 @@ window.loadSelectedEvent = function() {
 };
 
 function renderItemList() {
-  const container = document.getElementById('pub-items-list');
+  const consumablesContainer = document.getElementById('pub-items-list');
+  const equipContainer = document.getElementById('pub-equip-list');
+  const equipSec = document.getElementById('pub-equip-section');
+  const consSec = document.getElementById('pub-consumables-section');
+
   if (!eventItems.length) {
-    container.innerHTML = '<p style="text-align:center; padding:20px; color:var(--text-muted);">Nenhum item cadastrado neste evento.</p>';
+    consSec.style.display = 'block';
+    consumablesContainer.innerHTML = '<p style="text-align:center; padding:20px; color:var(--text-muted);">Nenhum item cadastrado neste evento.</p>';
     return;
   }
 
-  container.innerHTML = eventItems.map((ei, idx) => {
-    const catalogItem = itemsCatalog.find(i => i.id === ei.itemId);
-    const unit = catalogItem?.unit || 'un';
-    const itemName = catalogItem?.name || ei.itemName || 'Produto';
-    const tookQty = ei.quantity || 0;
-    const returnedQty = ei.returned != null ? ei.returned : 0;
+  const unitOptions = ['g', 'kg', 'L', 'ml', 'un', 'cx', 'pct', 'fd'];
 
-    return `
-      <div class="pub-item-card">
-        <div class="pub-item-info">
-          <div class="pub-item-name">${esc(itemName)}</div>
-          <div class="pub-item-took">Qtd. Levada: <strong>${tookQty} ${esc(unit)}</strong></div>
+  let hasEquip = false;
+  let hasConsumables = false;
+
+  let equipHtml = '';
+  let consHtml = '';
+
+  eventItems.forEach((ei, idx) => {
+    const catalogItem = itemsCatalog.find(i => i.id === ei.itemId);
+    const cat = (ei.category || catalogItem?.category || '').toLowerCase();
+    const isEquip = cat === 'equipamentos';
+
+    const baseUnit = catalogItem?.unit || ei.qtyUnit || 'un';
+    const itemName = catalogItem?.name || ei.itemName || 'Produto';
+    const tookQty = ei.qtyRaw != null ? ei.qtyRaw : (ei.quantity || 0);
+    const tookUnit = ei.qtyUnit || baseUnit;
+
+    const returnedQty = ei.returnedRaw != null ? ei.returnedRaw : (ei.returned || 0);
+    const retUnit = ei.returnedUnit || (baseUnit === 'kg' || baseUnit === 'g' ? 'g' : baseUnit);
+
+    if (isEquip) {
+      hasEquip = true;
+      const isChecked = returnedQty > 0 || !!equipCheckedState[idx];
+      equipCheckedState[idx] = isChecked;
+
+      equipHtml += `
+        <div class="pub-equip-card ${isChecked ? 'checked' : ''}" id="pub-equip-card-${idx}" onclick="togglePubEquip(${idx})">
+          <div class="pub-square-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div>
+            <div class="pub-equip-title">${esc(itemName)}</div>
+            <div class="pub-equip-meta">Levado: <strong>${tookQty} ${esc(tookUnit)}</strong></div>
+          </div>
+          <div class="pub-equip-badge" id="pub-equip-badge-${idx}">${isChecked ? 'Retornado ✓' : 'Pendente'}</div>
+          <input type="hidden" id="pub-equip-val-${idx}" value="${isChecked ? tookQty : 0}" />
         </div>
-        <div class="qty-control">
-          <button class="qty-btn" type="button" onclick="adjustItemQty(${idx}, -1)">−</button>
-          <input type="number" id="ret-input-${idx}" value="${returnedQty}" min="0" max="${tookQty * 2}" step="0.01" />
-          <button class="qty-btn" type="button" onclick="adjustItemQty(${idx}, 1)">+</button>
-          <span style="font-size:0.85rem; font-weight:600; color:var(--text-secondary); min-width:24px;">${esc(unit)}</span>
+      `;
+    } else {
+      hasConsumables = true;
+      const unitSelectOptions = unitOptions.map(u => `<option value="${u}" ${retUnit === u ? 'selected' : ''}>${u}</option>`).join('');
+
+      consHtml += `
+        <div class="pub-item-card">
+          <div class="pub-item-info">
+            <div class="pub-item-name">${esc(itemName)}</div>
+            <div class="pub-item-took">Qtd. Levada: <strong>${tookQty} ${esc(tookUnit)}</strong></div>
+          </div>
+          <div class="qty-control">
+            <div class="qty-inputs-wrap">
+              <input type="number" id="ret-input-${idx}"
+                data-took="${tookQty}" data-took-unit="${tookUnit}" data-base-unit="${baseUnit}"
+                value="${returnedQty}" min="0" step="any"
+                oninput="onPubQtyChange(${idx})" />
+              <select id="ret-unit-${idx}" onchange="onPubQtyChange(${idx})">
+                ${unitSelectOptions}
+              </select>
+            </div>
+            <span class="conv-hint" id="conv-hint-${idx}"></span>
+          </div>
         </div>
-      </div>
-    `;
-  }).join('');
+      `;
+    }
+  });
+
+  if (hasEquip) {
+    equipSec.style.display = 'block';
+    equipContainer.innerHTML = equipHtml;
+  } else {
+    equipSec.style.display = 'none';
+  }
+
+  if (hasConsumables) {
+    consSec.style.display = 'block';
+    consumablesContainer.innerHTML = consHtml;
+    // Initial calculation for hints
+    eventItems.forEach((_, idx) => onPubQtyChange(idx));
+  } else {
+    consSec.style.display = 'none';
+  }
 }
 
-window.adjustItemQty = function(index, delta) {
-  const input = document.getElementById(`ret-input-${index}`);
-  if (!input) return;
-  const current = parseFloat(input.value) || 0;
-  const nextVal = Math.max(0, current + delta);
-  input.value = nextVal;
+window.togglePubEquip = function(idx) {
+  const card = document.getElementById(`pub-equip-card-${idx}`);
+  const valInput = document.getElementById(`pub-equip-val-${idx}`);
+  const badge = document.getElementById(`pub-equip-badge-${idx}`);
+  if (!card || !valInput) return;
+
+  const currentChecked = card.classList.contains('checked');
+  const nextChecked = !currentChecked;
+
+  equipCheckedState[idx] = nextChecked;
+  card.classList.toggle('checked', nextChecked);
+
+  const tookQty = eventItems[idx]?.quantity || 1;
+  valInput.value = nextChecked ? tookQty : 0;
+  if (badge) badge.textContent = nextChecked ? 'Retornado ✓' : 'Pendente';
+};
+
+window.onPubQtyChange = function(idx) {
+  const input = document.getElementById(`ret-input-${idx}`);
+  const unitSel = document.getElementById(`ret-unit-${idx}`);
+  const hint = document.getElementById(`conv-hint-${idx}`);
+  if (!input || !unitSel || !hint) return;
+
+  const val = parseFloat(input.value) || 0;
+  const fromUnit = unitSel.value;
+  const tookRaw = parseFloat(input.dataset.took) || 0;
+  const tookUnit = input.dataset.tookUnit || fromUnit;
+
+  if (fromUnit !== tookUnit) {
+    const valInTookUnit = convertUnits(val, fromUnit, tookUnit);
+    hint.textContent = `= ${valInTookUnit.toFixed(2).replace(/\.?0+$/, '')} ${tookUnit}`;
+    hint.style.display = 'inline';
+  } else {
+    hint.textContent = '';
+    hint.style.display = 'none';
+  }
 };
 
 window.submitReturnReport = async function() {
@@ -342,12 +582,33 @@ window.submitReturnReport = async function() {
 
   try {
     const updatedItems = eventItems.map((ei, idx) => {
-      const input = document.getElementById(`ret-input-${idx}`);
-      const retVal = input ? (parseFloat(input.value) || 0) : (ei.returned || 0);
-      return {
-        ...ei,
-        returned: retVal
-      };
+      const catalogItem = itemsCatalog.find(i => i.id === ei.itemId);
+      const isEquip = (ei.category || catalogItem?.category || '').toLowerCase() === 'equipamentos';
+
+      if (isEquip) {
+        const valInput = document.getElementById(`pub-equip-val-${idx}`);
+        const retQty = valInput ? parseFloat(valInput.value) || 0 : (ei.returned || 0);
+        return {
+          ...ei,
+          returned: retQty,
+          returnedRaw: retQty,
+          returnedUnit: ei.qtyUnit || 'un'
+        };
+      } else {
+        const input = document.getElementById(`ret-input-${idx}`);
+        const unitSel = document.getElementById(`ret-unit-${idx}`);
+        const baseUnit = catalogItem?.unit || ei.qtyUnit || 'un';
+        const fromUnit = unitSel?.value || baseUnit;
+        const retRaw = input ? parseFloat(input.value) || 0 : (ei.returned || 0);
+        const retBase = convertUnits(retRaw, fromUnit, baseUnit);
+
+        return {
+          ...ei,
+          returned: retBase,
+          returnedRaw: retRaw,
+          returnedUnit: fromUnit
+        };
+      }
     });
 
     const notesVal = document.getElementById('pub-notes').value.trim();
@@ -365,7 +626,7 @@ window.submitReturnReport = async function() {
   } catch(err) {
     alert("Erro ao enviar relatório: " + err.message);
     btn.disabled = false;
-    btn.querySelector('span').textContent = 'Enviar Relatório de Retorno ✓';
+    btn.querySelector('span').textContent = 'Enviar Relatório de Retorno';
   }
 };
 
