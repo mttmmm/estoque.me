@@ -33,6 +33,7 @@ import {
 
 // ── Firebase Init ──────────────────────────────────────────
 import firebaseConfig from './firebase-config.js';
+import { mountGlowCursor } from './glow-cursor.js';
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
@@ -77,6 +78,7 @@ let organizationMembers = [];
 let currentEventTags = [];
 let currentEventMembers = [];
 let currentEventAttachments = [];
+let landingGlowCursor = null;
 
 const DEFAULT_INVENTORY_ITEMS = [
   { name: 'Carrinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
@@ -334,7 +336,10 @@ onAuthStateChanged(auth, user => {
 
 function showLogin() {
   const loginScreen = document.getElementById('login-screen');
-  if (loginScreen) loginScreen.style.display = 'block';
+  if (loginScreen) {
+    loginScreen.style.display = 'block';
+    initLandingGlowCursor();
+  }
   const appScreen = document.getElementById('app');
   if (appScreen) appScreen.style.display = 'none';
 
@@ -344,6 +349,38 @@ function showLogin() {
   if (overlay) {
     overlay.classList.remove('lp-panel-open');
   }
+}
+
+function initLandingGlowCursor() {
+  if (landingGlowCursor) return;
+  const landing = document.getElementById('login-screen');
+  if (!landing) return;
+
+  landingGlowCursor = mountGlowCursor(landing, {
+    color: '#6f1717',
+    secondaryColor: '#6f1717',
+    trailLength: 40,
+    trailWidth: 8,
+    trailTaper: 0.8,
+    followSpeed: 0.16,
+    glowIntensity: 1.9,
+    glowSpread: 1.2,
+    hotspot: 0.65,
+    brightness: 1.25,
+    opacity: 1,
+    pulseSpeed: 1.1,
+    noiseStrength: 0.035,
+    idleFade: true,
+    idleTimeout: 700,
+    fadeDuration: 900,
+    blendMode: 'screen'
+  });
+}
+
+function destroyLandingGlowCursor() {
+  if (!landingGlowCursor) return;
+  landingGlowCursor.destroy();
+  landingGlowCursor = null;
 }
 
 // ── Landing Page Panel Controls (3 Menus Distintos) ─────────
@@ -434,6 +471,13 @@ function initSpecularButtons() {
   const PAD = 20;
   const buttons = document.querySelectorAll('.lp-hero-actions .specular-button');
   if (!buttons.length) return;
+
+  // Em dispositivos móveis / touch, desativar WebGL e usar CSS acelerado por GPU (elimina tarefas longas e poupa bateria)
+  const isTouchOrMobile = window.matchMedia('(hover: none) or (max-width: 768px)').matches;
+  if (isTouchOrMobile) {
+    buttons.forEach(btn => btn.classList.add('specular-button--fallback'));
+    return;
+  }
 
   const vert = `#version 300 es
 in vec2 position;
@@ -584,6 +628,7 @@ void main() {
       gl.uniform1f(uniforms.uRadius, Math.min(cfg.radius, Math.min(rect.width, rect.height) / 2) * dpr);
       gl.uniform1f(uniforms.uPx, dpr);
       gl.uniform1f(uniforms.uBaseWidth, dpr);
+      wakeUp();
     };
 
     let pointerAngle = null;
@@ -606,13 +651,16 @@ void main() {
 
       const t = Math.max(0, 1 - dist / cfg.proximity);
       proximityT = t * t * (3 - 2 * t);
+      if (proximityT > 0 || dist < cfg.proximity + 40) {
+        wakeUp();
+      }
     };
 
     const ro = new ResizeObserver(resize);
     ro.observe(btn);
-    window.addEventListener('pointermove', onPointerMove);
-    resize();
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
 
+    let isRunning = false;
     let angle = 2.4;
     let idleAngle = 2.4;
     let bright = 0;
@@ -628,18 +676,36 @@ void main() {
       bright += (proximityT - bright) * (1 - Math.exp(-dt * 8));
 
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform1f(uniforms.uAngle, angle);
-      gl.uniform3fv(uniforms.uLineColor, cfg.lineColor);
-      gl.uniform3fv(uniforms.uBaseColor, cfg.baseColor);
-      gl.uniform1f(uniforms.uIntensity, cfg.intensity * bright);
-      gl.uniform1f(uniforms.uShineSize, cfg.shineSize);
-      gl.uniform1f(uniforms.uShineFade, cfg.shineFade);
-      gl.uniform1f(uniforms.uThickness, cfg.thickness * dpr);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (bright > 0.005) {
+        gl.uniform1f(uniforms.uAngle, angle);
+        gl.uniform3fv(uniforms.uLineColor, cfg.lineColor);
+        gl.uniform3fv(uniforms.uBaseColor, cfg.baseColor);
+        gl.uniform1f(uniforms.uIntensity, cfg.intensity * bright);
+        gl.uniform1f(uniforms.uShineSize, cfg.shineSize);
+        gl.uniform1f(uniforms.uShineFade, cfg.shineFade);
+        gl.uniform1f(uniforms.uThickness, cfg.thickness * dpr);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      // Pausar o loop quando ocioso para economizar 100% de CPU
+      if (proximityT <= 0.001 && bright <= 0.005) {
+        isRunning = false;
+        return;
+      }
+
       requestAnimationFrame(render);
     };
 
-    requestAnimationFrame(render);
+    function wakeUp() {
+      if (!isRunning) {
+        isRunning = true;
+        last = performance.now();
+        requestAnimationFrame(render);
+      }
+    }
+
+    resize();
+    wakeUp();
   });
 }
 
@@ -937,6 +1003,7 @@ function aplicarPermissoes() {
 }
 
 async function showApp(user) {
+  destroyLandingGlowCursor();
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
 
@@ -4309,6 +4376,7 @@ function viewEventDetail(id) {
         <td>
           <strong>${esc(ei.item?.name || ei.itemName || '—')}</strong>
           ${ei.category ? `<br><small style="color:var(--text-muted);">${esc(ei.category)}</small>` : ''}
+          ${ei.hasReturned === true ? `<div style="margin-top:4px;"><span class="badge badge-ok" style="font-size:0.72rem; padding:2px 6px; border-radius:4px;">✓ Sobrou p/ retorno</span></div>` : (ei.hasReturned === false ? `<div style="margin-top:4px;"><span class="badge" style="font-size:0.72rem; padding:2px 6px; border-radius:4px; background:var(--border-light); color:var(--text-muted);">Acabou no evento</span></div>` : '')}
         </td>
         <td>
           <strong>${formatNum(qtyTookRaw)} ${esc(qtyTookUnit)}</strong>
@@ -4323,8 +4391,10 @@ function viewEventDetail(id) {
                   data-took-raw="${qtyTookRaw}" data-took-unit="${qtyTookUnit}"
                   data-base-unit="${baseUnit}" data-purchase-unit="${purchaseUnit}"
                   data-unit-price="${unitPrice || 0}"
-                  value="${retRaw}" step="any" min="0" 
-                  style="width:75px; padding:5px 8px; border:1.5px solid var(--border); border-radius:4px; font-weight:600;"
+                  value="${retRaw != null ? retRaw : (ei.hasReturned === false ? 0 : '')}" 
+                  placeholder="${ei.hasReturned === true ? 'Pesar...' : '0'}"
+                  step="any" min="0" 
+                  style="width:85px; padding:5px 8px; border:1.5px solid var(--border); border-radius:4px; font-weight:600;"
                   oninput="updateDetailConsumed(${idx})" />
                 <select id="detail-ret-unit-${idx}" style="width:56px; padding:5px 4px; border:1.5px solid var(--border); border-radius:4px; font-size:0.8rem;"
                   onchange="updateDetailConsumed(${idx})">
@@ -4336,7 +4406,7 @@ function viewEventDetail(id) {
               </small>
             </div>
           ` : `
-            <strong>${formatNum(retRaw)} ${esc(retUnit)}</strong>
+            <strong>${formatNum(retRaw || 0)} ${esc(retUnit)}</strong>
             ${retUnit !== baseUnit ? `<br><small style="color:var(--text-muted)">(= ${formatNum(retInBase)} ${baseUnit})</small>` : ''}
           `}
         </td>

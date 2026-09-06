@@ -251,7 +251,7 @@
     <div class="instructions-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="var(--brown-mid)" stroke-width="2" width="20" height="20" style="flex-shrink:0; margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
       <div>
-        <strong>Instruções de Retorno:</strong> Informe a quantidade que <strong>voltou</strong>. Você pode preencher tanto em <strong>gramas (g)</strong> quanto em <strong>quilos (kg)</strong>, ou <strong>litros (L) / ml</strong>. Nos equipamentos, basta tocar no quadradinho para marcar o que retornou.
+        <strong>Instruções Rápidas:</strong> Basta marcar no checklist tudo o que <strong>retornou ou sobrou</strong> do evento. Se algum insumo acabou ou foi consumido por completo, deixe desmarcado. A contagem e pesagem final serão feitas pelo administrador no estoque.
       </div>
     </div>
 
@@ -259,7 +259,7 @@
     <div id="pub-equip-section" style="display:none;">
       <div class="section-title">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-        Checklist de Equipamentos
+        Checklist de Equipamentos (Marque o que voltou)
       </div>
       <div class="items-card-list" id="pub-equip-list"></div>
     </div>
@@ -268,7 +268,7 @@
     <div id="pub-consumables-section" style="display:none;">
       <div class="section-title">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-        Insumos e Produtos (Qtd. que Voltou)
+        Checklist de Insumos e Materiais (Marque o que sobrou)
       </div>
       <div class="items-card-list" id="pub-items-list"></div>
     </div>
@@ -328,7 +328,7 @@ const db   = getFirestore(app);
 let currentEventDoc = null;
 let eventItems = [];
 let itemsCatalog = [];
-const equipCheckedState = {};
+const itemCheckedState = {};
 
 const eventParam = new URLSearchParams(window.location.search).get('id') || new URLSearchParams(window.location.search).get('token');
 
@@ -452,10 +452,6 @@ function renderItemList() {
     consSec.style.display = 'block';
     consumablesContainer.innerHTML = '<p style="text-align:center; padding:20px; color:var(--text-muted);">Nenhum item cadastrado neste evento.</p>';
     return;
-  }
-
-  const unitOptions = ['g', 'kg', 'L', 'ml', 'un', 'cx', 'pct', 'fd'];
-
   let hasEquip = false;
   let hasConsumables = false;
 
@@ -472,14 +468,13 @@ function renderItemList() {
     const tookQty = ei.qtyRaw != null ? ei.qtyRaw : (ei.quantity || 0);
     const tookUnit = ei.qtyUnit || baseUnit;
 
-    const returnedQty = ei.returnedRaw != null ? ei.returnedRaw : (ei.returned || 0);
-    const retUnit = ei.returnedUnit || (baseUnit === 'kg' || baseUnit === 'g' ? 'g' : baseUnit);
+    const isChecked = itemCheckedState[idx] !== undefined
+      ? !!itemCheckedState[idx]
+      : (ei.hasReturned === true || (ei.returned > 0));
+    itemCheckedState[idx] = isChecked;
 
     if (isEquip) {
       hasEquip = true;
-      const isChecked = returnedQty > 0 || !!equipCheckedState[idx];
-      equipCheckedState[idx] = isChecked;
-
       equipHtml += `
         <div class="pub-equip-card ${isChecked ? 'checked' : ''}" id="pub-equip-card-${idx}" onclick="togglePubEquip(${idx})">
           <div class="pub-square-box">
@@ -490,31 +485,20 @@ function renderItemList() {
             <div class="pub-equip-meta">Levado: <strong>${tookQty} ${esc(tookUnit)}</strong></div>
           </div>
           <div class="pub-equip-badge" id="pub-equip-badge-${idx}">${isChecked ? 'Retornado ✓' : 'Pendente'}</div>
-          <input type="hidden" id="pub-equip-val-${idx}" value="${isChecked ? tookQty : 0}" />
         </div>
       `;
     } else {
       hasConsumables = true;
-      const unitSelectOptions = unitOptions.map(u => `<option value="${u}" ${retUnit === u ? 'selected' : ''}>${u}</option>`).join('');
-
       consHtml += `
-        <div class="pub-item-card">
-          <div class="pub-item-info">
-            <div class="pub-item-name">${esc(itemName)}</div>
-            <div class="pub-item-took">Qtd. Levada: <strong>${tookQty} ${esc(tookUnit)}</strong></div>
+        <div class="pub-equip-card ${isChecked ? 'checked' : ''}" id="pub-item-card-${idx}" onclick="togglePubConsumable(${idx})">
+          <div class="pub-square-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 6 9 17 4 12"/></svg>
           </div>
-          <div class="qty-control">
-            <div class="qty-inputs-wrap">
-              <input type="number" id="ret-input-${idx}"
-                data-took="${tookQty}" data-took-unit="${tookUnit}" data-base-unit="${baseUnit}"
-                value="${returnedQty}" min="0" step="any"
-                oninput="onPubQtyChange(${idx})" />
-              <select id="ret-unit-${idx}" onchange="onPubQtyChange(${idx})">
-                ${unitSelectOptions}
-              </select>
-            </div>
-            <span class="conv-hint" id="conv-hint-${idx}"></span>
+          <div>
+            <div class="pub-equip-title">${esc(itemName)}</div>
+            <div class="pub-equip-meta">Levado: <strong>${tookQty} ${esc(tookUnit)}</strong></div>
           </div>
+          <div class="pub-equip-badge" id="pub-item-badge-${idx}">${isChecked ? 'Sobrou p/ voltar ✓' : 'Acabou / Não sobrou'}</div>
         </div>
       `;
     }
@@ -530,8 +514,6 @@ function renderItemList() {
   if (hasConsumables) {
     consSec.style.display = 'block';
     consumablesContainer.innerHTML = consHtml;
-    // Initial calculation for hints
-    eventItems.forEach((_, idx) => onPubQtyChange(idx));
   } else {
     consSec.style.display = 'none';
   }
@@ -539,40 +521,24 @@ function renderItemList() {
 
 window.togglePubEquip = function(idx) {
   const card = document.getElementById(`pub-equip-card-${idx}`);
-  const valInput = document.getElementById(`pub-equip-val-${idx}`);
   const badge = document.getElementById(`pub-equip-badge-${idx}`);
-  if (!card || !valInput) return;
+  if (!card) return;
 
-  const currentChecked = card.classList.contains('checked');
-  const nextChecked = !currentChecked;
-
-  equipCheckedState[idx] = nextChecked;
+  const nextChecked = !card.classList.contains('checked');
+  itemCheckedState[idx] = nextChecked;
   card.classList.toggle('checked', nextChecked);
-
-  const tookQty = eventItems[idx]?.quantity || 1;
-  valInput.value = nextChecked ? tookQty : 0;
   if (badge) badge.textContent = nextChecked ? 'Retornado ✓' : 'Pendente';
 };
 
-window.onPubQtyChange = function(idx) {
-  const input = document.getElementById(`ret-input-${idx}`);
-  const unitSel = document.getElementById(`ret-unit-${idx}`);
-  const hint = document.getElementById(`conv-hint-${idx}`);
-  if (!input || !unitSel || !hint) return;
+window.togglePubConsumable = function(idx) {
+  const card = document.getElementById(`pub-item-card-${idx}`);
+  const badge = document.getElementById(`pub-item-badge-${idx}`);
+  if (!card) return;
 
-  const val = parseFloat(input.value) || 0;
-  const fromUnit = unitSel.value;
-  const tookRaw = parseFloat(input.dataset.took) || 0;
-  const tookUnit = input.dataset.tookUnit || fromUnit;
-
-  if (fromUnit !== tookUnit) {
-    const valInTookUnit = convertUnits(val, fromUnit, tookUnit);
-    hint.textContent = `= ${valInTookUnit.toFixed(2).replace(/\.?0+$/, '')} ${tookUnit}`;
-    hint.style.display = 'inline';
-  } else {
-    hint.textContent = '';
-    hint.style.display = 'none';
-  }
+  const nextChecked = !card.classList.contains('checked');
+  itemCheckedState[idx] = nextChecked;
+  card.classList.toggle('checked', nextChecked);
+  if (badge) badge.textContent = nextChecked ? 'Sobrou p/ voltar ✓' : 'Acabou / Não sobrou';
 };
 
 window.submitReturnReport = async function() {
@@ -584,29 +550,26 @@ window.submitReturnReport = async function() {
     const updatedItems = eventItems.map((ei, idx) => {
       const catalogItem = itemsCatalog.find(i => i.id === ei.itemId);
       const isEquip = (ei.category || catalogItem?.category || '').toLowerCase() === 'equipamentos';
+      const isChecked = !!itemCheckedState[idx];
 
       if (isEquip) {
-        const valInput = document.getElementById(`pub-equip-val-${idx}`);
-        const retQty = valInput ? parseFloat(valInput.value) || 0 : (ei.returned || 0);
         return {
           ...ei,
-          returned: retQty,
-          returnedRaw: retQty,
-          returnedUnit: ei.qtyUnit || 'un'
+          returned: isChecked ? (ei.quantity || 1) : 0,
+          returnedRaw: isChecked ? (ei.quantity || 1) : 0,
+          returnedUnit: ei.qtyUnit || 'un',
+          hasReturned: isChecked
         };
       } else {
-        const input = document.getElementById(`ret-input-${idx}`);
-        const unitSel = document.getElementById(`ret-unit-${idx}`);
-        const baseUnit = catalogItem?.unit || ei.qtyUnit || 'un';
-        const fromUnit = unitSel?.value || baseUnit;
-        const retRaw = input ? parseFloat(input.value) || 0 : (ei.returned || 0);
-        const retBase = convertUnits(retRaw, fromUnit, baseUnit);
-
         return {
           ...ei,
-          returned: retBase,
-          returnedRaw: retRaw,
-          returnedUnit: fromUnit
+          hasReturned: isChecked,
+          returnedReported: isChecked,
+          // Se não marcou, acabou tudo = 0 retornado (100% de baixa de consumo)
+          // Se marcou que sobrou, deixa null para o admin pesar/medir e lançar
+          returned: isChecked ? null : 0,
+          returnedRaw: isChecked ? null : 0,
+          returnedUnit: ei.qtyUnit || catalogItem?.unit || 'un'
         };
       }
     });
@@ -628,6 +591,7 @@ window.submitReturnReport = async function() {
     btn.disabled = false;
     btn.querySelector('span').textContent = 'Enviar Relatório de Retorno';
   }
+};
 };
 
 function showError(msg) {
