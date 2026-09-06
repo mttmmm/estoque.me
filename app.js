@@ -37,16 +37,13 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
 
-// Multi-Tenant Helpers - Each org has isolated subcollections under /organizations/{orgId}/...
+// Data collection helpers — apontam para as coleções globais do Firestore
+// (organizationId é usado como campo nos documentos para isolamento por org)
 function orgCol(path) {
-  const orgId = localStorage.getItem('currentOrgId');
-  if (!orgId) throw new Error('[estoque-me] Nenhuma organizacao ativa. Faca login novamente.');
-  return collection(db, 'organizations', orgId, path);
+  return collection(db, path);
 }
 function orgDoc(path, id) {
-  const orgId = localStorage.getItem('currentOrgId');
-  if (!orgId) throw new Error('[estoque-me] Nenhuma organizacao ativa. Faca login novamente.');
-  return doc(db, 'organizations', orgId, path, id);
+  return doc(db, path, id);
 }
 
 // Diagnóstico: confirma no console que o módulo foi carregado
@@ -977,11 +974,12 @@ async function showApp(user) {
 
       // Sincronizar doc do usuário na coleção usuarios
       try {
-        await updateDoc(doc(db, 'usuarios', user.uid), {
+        await setDoc(doc(db, 'usuarios', user.uid), {
           role,
           permissions: perms,
+          email: normEmail,
           updatedAt: serverTimestamp()
-        });
+        }, { merge: true });
       } catch (_) {}
 
       // Vincular userId no membro se ainda não constar
@@ -1002,14 +1000,38 @@ async function showApp(user) {
         const role = data.role || 'colaborador';
         localStorage.setItem('userRole', role);
         if (data.organizationId) localStorage.setItem('currentOrgId', data.organizationId);
-        if (data.permissions) {
+        if (data.permissions && Array.isArray(data.permissions) && data.permissions.length) {
           localStorage.setItem('userPermissions', JSON.stringify(data.permissions));
+        } else if (role === 'admin') {
+          localStorage.setItem('userPermissions', JSON.stringify(['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization']));
         } else {
-          localStorage.setItem('userPermissions', JSON.stringify([]));
+          localStorage.setItem('userPermissions', JSON.stringify(['events']));
         }
       } else {
-        localStorage.setItem('userRole', 'colaborador');
-        localStorage.setItem('userPermissions', JSON.stringify(['events']));
+        // Checar se é owner de alguma organização
+        let isOwner = false;
+        try {
+          const orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
+          if (!orgSnap.empty) isOwner = true;
+        } catch (_) {}
+
+        const role = isOwner ? 'admin' : 'colaborador';
+        const perms = role === 'admin'
+          ? ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization']
+          : ['events'];
+        localStorage.setItem('userRole', role);
+        localStorage.setItem('userPermissions', JSON.stringify(perms));
+
+        try {
+          await setDoc(doc(db, 'usuarios', user.uid), {
+            name: user.displayName || normEmail.split('@')[0],
+            email: normEmail,
+            role,
+            permissions: perms,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        } catch (_) {}
       }
     }
 
@@ -1200,9 +1222,6 @@ document.querySelectorAll('.nav-item[data-page]').forEach(el => {
 
 // ── Data Loading ───────────────────────────────────────────
 async function loadAllData() {
-  // Run one-time migration from legacy global collections to org subcollections
-  await migrateGlobalDataToOrg();
-
   const results = await Promise.allSettled([loadItems(), loadMovements(), loadEvents(), loadOrganizationMembers(), loadAssets()]);
   results
     .filter(result => result.status === 'rejected')
@@ -1211,59 +1230,12 @@ async function loadAllData() {
   updateAlerts();
 }
 
-// ── One-time Migration: Legacy Global → Org Subcollections ──
-async function migrateGlobalDataToOrg() {
-  const orgId = localStorage.getItem('currentOrgId');
-  if (!orgId) return;
-
-  // Skip if migration already done for this org
-  const migrationKey = `migration_done_${orgId}`;
-  if (localStorage.getItem(migrationKey)) return;
-
-  try {
-    const migrateCollection = async (colName, orderField) => {
-      // Check if org subcollection already has data
-      const orgSnap = await getDocs(orgCol(colName));
-      if (!orgSnap.empty) return 0; // Already has data, skip
-
-      // Read from legacy global collection
-      const legacySnap = await getDocs(collection(db, colName));
-      if (legacySnap.empty) return 0;
-
-      // Copy each document to org subcollection (without the old id, Firestore generates new ones)
-      let count = 0;
-      await Promise.all(legacySnap.docs.map(async d => {
-        const data = { ...d.data(), organizationId: orgId, migratedFrom: d.id };
-        await addDoc(orgCol(colName), data);
-        count++;
-      }));
-      return count;
-    };
-
-    const [itemsMigrated, eventsMigrated, movsMigrated, assetsMigrated] = await Promise.all([
-      migrateCollection('items'),
-      migrateCollection('events'),
-      migrateCollection('movements'),
-      migrateCollection('assets'),
-    ]);
-
-    const total = itemsMigrated + eventsMigrated + movsMigrated + assetsMigrated;
-    if (total > 0) {
-      console.log(`[estoque-me] Migração concluída: ${itemsMigrated} itens, ${eventsMigrated} eventos, ${movsMigrated} movimentações, ${assetsMigrated} patrimônios.`);
-      toast(`✅ Dados migrados com sucesso! (${total} registros)`, 'success');
-    }
-
-    localStorage.setItem(migrationKey, 'true');
-  } catch (err) {
-    console.warn('[estoque-me] Migração opcional falhou (dados ainda acessíveis normalmente):', err);
-    // Don't block app loading if migration fails
-  }
-}
-
 async function loadItems() {
   try {
-    const snap = await getDocs(query(orgCol('items'), orderBy('name')));
-    items = mergeDuplicateItemsForDisplay(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    const snap = await getDocs(orgCol('items'));
+    const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    items = mergeDuplicateItemsForDisplay(rawItems);
     await ensureDefaultInventoryItems();
     updateCategoryFilters();
   } catch (err) {
@@ -1274,8 +1246,9 @@ async function loadItems() {
 
 async function loadAssets() {
   try {
-    const snap = await getDocs(query(orgCol('assets'), orderBy('code')));
+    const snap = await getDocs(orgCol('assets'));
     assets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    assets.sort((a, b) => String(a.code || a.name || '').localeCompare(String(b.code || b.name || '')));
   } catch (err) {
     assets = [];
     console.warn('[estoque-me] Sem permissão para carregar patrimônio/assets:', err);
@@ -1421,8 +1394,9 @@ function normalizeLoadedItemReferences() {
 
 async function loadMovements() {
   try {
-    const snap = await getDocs(query(orgCol('movements'), orderBy('date', 'desc')));
+    const snap = await getDocs(orgCol('movements'));
     movements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    movements.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   } catch (err) {
     movements = [];
     console.warn('[estoque-me] Sem permissão para carregar movimentações:', err);
@@ -1431,8 +1405,9 @@ async function loadMovements() {
 
 async function loadEvents() {
   try {
-    const snap = await getDocs(query(orgCol('events'), orderBy('date', 'desc')));
+    const snap = await getDocs(orgCol('events'));
     events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    events.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   } catch (err) {
     events = [];
     console.warn('[estoque-me] Sem permissão para carregar eventos:', err);

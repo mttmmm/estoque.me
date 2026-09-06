@@ -12,6 +12,81 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <!-- SheetJS (Excel .xlsx parser & exporter) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Early UI handler: garante que os botões de entrar/colaborador/organização funcionem imediatamente -->
+  <script>
+    function showAuthView(view) {
+      var validViews = ['collaborator', 'organization', 'login'];
+      var targetKey = validViews.indexOf(view) !== -1 ? view : 'login';
+      var viewMap = {
+        collaborator: 'collaborator-form',
+        organization: 'organization-form',
+        login: 'login-form'
+      };
+      Object.keys(viewMap).forEach(function(k) {
+        var el = document.getElementById(viewMap[k]);
+        if (el) {
+          el.classList.remove('auth-view-active');
+          el.style.display = 'none';
+        }
+      });
+      var targetEl = document.getElementById(viewMap[targetKey]);
+      if (targetEl) {
+        targetEl.classList.add('auth-view-active');
+        targetEl.style.display = 'flex';
+      }
+      var tabs = document.querySelectorAll('.lp-auth-tab');
+      tabs.forEach(function(tab) {
+        if (tab.getAttribute('data-tab') === targetKey) {
+          tab.classList.add('lp-auth-tab--active');
+        } else {
+          tab.classList.remove('lp-auth-tab--active');
+        }
+      });
+      ['login-error', 'collab-error', 'org-error'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+    }
+
+    function openAuthPanel(view) {
+      var overlay = document.getElementById('lp-auth-overlay');
+      if (!overlay) return;
+      showAuthView(view || 'login');
+      overlay.classList.add('lp-panel-open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeAuthPanel(e) {
+      if (e && e.target !== document.getElementById('lp-auth-overlay')) return;
+      var overlay = document.getElementById('lp-auth-overlay');
+      if (!overlay) return;
+      overlay.classList.remove('lp-panel-open');
+      document.body.style.overflow = '';
+    }
+
+    function toggleLpMenu() {
+      var menu = document.getElementById('lp-mobile-menu');
+      if (menu) menu.classList.toggle('lp-menu-open');
+    }
+
+    function closeLpMenu() {
+      var menu = document.getElementById('lp-mobile-menu');
+      if (menu) menu.classList.remove('lp-menu-open');
+    }
+
+    function lp_scrollHero() {
+      closeLpMenu();
+      var overlay = document.getElementById('lp-auth-overlay');
+      if (overlay) overlay.classList.remove('lp-panel-open');
+    }
+
+    window.openAuthPanel  = openAuthPanel;
+    window.closeAuthPanel = closeAuthPanel;
+    window.showAuthView   = showAuthView;
+    window.toggleLpMenu   = toggleLpMenu;
+    window.closeLpMenu    = closeLpMenu;
+    window.lp_scrollHero  = lp_scrollHero;
+  </script>
 </head>
 
 <body>
