@@ -6,7 +6,10 @@ const firebaseConfig = {
   storageBucket: "estoque-me-f456b.firebasestorage.app",
   messagingSenderId: "131883906010",
   appId: "1:131883906010:web:c802d9ae13ac6981ed86e3",
-  measurementId: "G-8V4XXQCW0F"
+  measurementId: "G-8V4XXQCW0F",
+  organizationAccessCodes: [
+    "00000000000000000000"
+  ]
 };
 
 export default firebaseConfig;
