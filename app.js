@@ -3938,10 +3938,10 @@ function renderEvents() {
     const attachCount = (ev.attachments || []).length;
 
     return `
-      <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
+      <div class="event-card event-tilt-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}" data-tilt-card>
+        <div class="event-tilt-circle" aria-hidden="true"></div>
         ${coverHtml}
         <div class="event-card-body">
-          ${tagsHtml}
           <div class="event-card-header">
             <div style="display:flex; align-items:flex-start; gap:10px;">
               ${ev.status !== 'closed' && canManageEvents ? `
@@ -3956,12 +3956,16 @@ function renderEvents() {
                 <div class="event-card-date">${formatDate(ev.date)}</div>
               </div>
             </div>
-            <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+            <div class="event-tilt-pill">
+              <span>${(ev.items||[]).length} itens</span>
+              <span class="${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+            </div>
           </div>
+
+          ${tagsHtml}
 
           <div class="trello-card-chips">
             ${ev.location ? `<span class="trello-meta-chip" title="${esc(ev.location)}">${pinIconSvg} ${esc(ev.location.split(',')[0])}</span>` : ''}
-            <span class="trello-meta-chip">${boxIconSvg} ${(ev.items||[]).length} itens</span>
             ${attachCount > 0 ? `<span class="trello-meta-chip">${attachIconSvg} ${attachCount} anexo(s)</span>` : ''}
             <div style="margin-left:auto;">${membersAvatarsHtml}</div>
           </div>
@@ -3982,7 +3986,47 @@ function renderEvents() {
     `;
   }).join('');
 
+  initEventTiltCards();
   updateBatchActionBar();
+}
+
+function initEventTiltCards() {
+  const cards = document.querySelectorAll('[data-tilt-card]');
+  if (!cards.length) return;
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const coarsePointer = window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  if (reduceMotion || coarsePointer) return;
+
+  cards.forEach(card => {
+    if (card.dataset.tiltReady === 'true') return;
+    card.dataset.tiltReady = 'true';
+
+    const reset = () => {
+      card.style.setProperty('--tilt-rx', '0deg');
+      card.style.setProperty('--tilt-ry', '0deg');
+      card.style.setProperty('--tilt-scale', '1');
+      card.classList.remove('is-tilting');
+    };
+
+    card.addEventListener('pointermove', event => {
+      const rect = card.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      const y = (event.clientY - rect.top) / rect.height;
+      const rotateY = (x - 0.5) * 11;
+      const rotateX = (0.5 - y) * 11;
+
+      card.style.setProperty('--tilt-rx', `${rotateX.toFixed(2)}deg`);
+      card.style.setProperty('--tilt-ry', `${rotateY.toFixed(2)}deg`);
+      card.style.setProperty('--tilt-scale', '1.035');
+      card.style.setProperty('--spot-x', `${(x * 100).toFixed(1)}%`);
+      card.style.setProperty('--spot-y', `${(y * 100).toFixed(1)}%`);
+      card.classList.add('is-tilting');
+    }, { passive: true });
+
+    card.addEventListener('pointerleave', reset);
+    card.addEventListener('blur', reset, true);
+  });
 }
 
 // ── Batch Event Close ──────────────────────────────────────
