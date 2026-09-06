@@ -19,77 +19,73 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'admin';
     }
 
-    function myOrgId() {
-      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.organizationId;
-    }
-
-    // Verifica se o usuário logado pertence à organização
+    // Verifica se o usuário logado pertence à organização pelo campo organizationId no doc del usuario
     function belongsToOrg(orgId) {
       return isLoggedIn()
         && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
-        && myOrgId() == orgId;
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.organizationId == orgId;
+    }
+
+    // Verifica se o usuário é dono da organização (fallback quando usuarios/{uid} ainda não tem organizationId)
+    function isOrgOwner(orgId) {
+      return isLoggedIn()
+        && exists(/databases/$(database)/documents/organizations/$(orgId))
+        && get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Pertence OU é dono — usado para acessar subcoleções
+    function canAccessOrg(orgId) {
+      return belongsToOrg(orgId) || isOrgOwner(orgId);
     }
 
     function isOrgAdmin(orgId) {
-      return belongsToOrg(orgId) && isAdmin();
+      return canAccessOrg(orgId) && isAdmin();
     }
 
     // ── Usuários ───────────────────────────────────────────────
 
     match /usuarios/{userId} {
-      allow read: if isOwnUserDoc(userId) || (isLoggedIn() && resource.data.organizationId == myOrgId());
+      allow read: if isLoggedIn();
       allow create: if isOwnUserDoc(userId);
-      allow update: if isOwnUserDoc(userId) || isOrgAdmin(resource.data.organizationId);
-      allow delete: if isOrgAdmin(resource.data.organizationId);
+      allow update: if isOwnUserDoc(userId) || isAdmin();
+      allow delete: if isAdmin();
     }
 
     // ── Organizações (metadados) ───────────────────────────────
 
     match /organizations/{orgId} {
-      allow read: if belongsToOrg(orgId)
-        || (isLoggedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isLoggedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if isOrgAdmin(orgId);
+      allow read: if isLoggedIn();
+      allow create: if isLoggedIn();
+      allow update, delete: if canAccessOrg(orgId);
 
       // ── Subcoleções isoladas por organização (multi-tenant) ──
 
       match /items/{doc} {
-        allow read: if belongsToOrg(orgId) || isLoggedIn();
-        allow write: if belongsToOrg(orgId);
+        allow read, write: if canAccessOrg(orgId);
       }
 
       match /events/{doc} {
-        allow read: if belongsToOrg(orgId) || isLoggedIn();
-        allow update: if belongsToOrg(orgId)
+        allow read: if canAccessOrg(orgId);
+        allow update: if canAccessOrg(orgId)
           || (isLoggedIn() && request.resource.data.status == 'returned_pending');
-        allow create, delete: if belongsToOrg(orgId);
+        allow create, delete: if canAccessOrg(orgId);
       }
 
       match /movements/{doc} {
-        allow read, write: if belongsToOrg(orgId);
+        allow read, write: if canAccessOrg(orgId);
       }
 
       match /assets/{doc} {
-        allow read, write: if belongsToOrg(orgId);
+        allow read, write: if canAccessOrg(orgId);
       }
     }
 
     // ── Membros da organização ─────────────────────────────────
 
     match /organization_members/{doc} {
-      allow read: if (isLoggedIn() && resource.data.userId == request.auth.uid)
-        || (isLoggedIn() && resource.data.email == request.auth.token.email)
-        || belongsToOrg(resource.data.organizationId);
-      allow create: if isOrgAdmin(request.resource.data.organizationId)
-        || (isLoggedIn() && request.resource.data.userId == request.auth.uid);
-      allow update: if isOrgAdmin(resource.data.organizationId)
-        || (
-          isLoggedIn()
-          && resource.data.email == request.auth.token.email
-          && request.resource.data.organizationId == resource.data.organizationId
-          && request.resource.data.userId == request.auth.uid
-        );
-      allow delete: if isOrgAdmin(resource.data.organizationId);
+      allow read: if isLoggedIn();
+      allow create: if isLoggedIn();
+      allow update, delete: if isAdmin();
     }
   }
 }
