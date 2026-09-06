@@ -1164,12 +1164,64 @@ document.querySelectorAll('.nav-item').forEach(el => {
 
 // ── Data Loading ───────────────────────────────────────────
 async function loadAllData() {
+  // Run one-time migration from legacy global collections to org subcollections
+  await migrateGlobalDataToOrg();
+
   const results = await Promise.allSettled([loadItems(), loadMovements(), loadEvents(), loadOrganizationMembers(), loadAssets()]);
   results
     .filter(result => result.status === 'rejected')
     .forEach(result => console.warn('[estoque-me] Falha parcial ao carregar dados:', result.reason));
   normalizeLoadedItemReferences();
   updateAlerts();
+}
+
+// ── One-time Migration: Legacy Global → Org Subcollections ──
+async function migrateGlobalDataToOrg() {
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) return;
+
+  // Skip if migration already done for this org
+  const migrationKey = `migration_done_${orgId}`;
+  if (localStorage.getItem(migrationKey)) return;
+
+  try {
+    const migrateCollection = async (colName, orderField) => {
+      // Check if org subcollection already has data
+      const orgSnap = await getDocs(orgCol(colName));
+      if (!orgSnap.empty) return 0; // Already has data, skip
+
+      // Read from legacy global collection
+      const legacySnap = await getDocs(collection(db, colName));
+      if (legacySnap.empty) return 0;
+
+      // Copy each document to org subcollection (without the old id, Firestore generates new ones)
+      let count = 0;
+      await Promise.all(legacySnap.docs.map(async d => {
+        const data = { ...d.data(), organizationId: orgId, migratedFrom: d.id };
+        await addDoc(orgCol(colName), data);
+        count++;
+      }));
+      return count;
+    };
+
+    const [itemsMigrated, eventsMigrated, movsMigrated, assetsMigrated] = await Promise.all([
+      migrateCollection('items'),
+      migrateCollection('events'),
+      migrateCollection('movements'),
+      migrateCollection('assets'),
+    ]);
+
+    const total = itemsMigrated + eventsMigrated + movsMigrated + assetsMigrated;
+    if (total > 0) {
+      console.log(`[estoque-me] Migração concluída: ${itemsMigrated} itens, ${eventsMigrated} eventos, ${movsMigrated} movimentações, ${assetsMigrated} patrimônios.`);
+      toast(`✅ Dados migrados com sucesso! (${total} registros)`, 'success');
+    }
+
+    localStorage.setItem(migrationKey, 'true');
+  } catch (err) {
+    console.warn('[estoque-me] Migração opcional falhou (dados ainda acessíveis normalmente):', err);
+    // Don't block app loading if migration fails
+  }
 }
 
 async function loadItems() {
