@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cadastrar Itens — Estoque Itinerante</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #1a1a1a; color: #e0e0e0; padding: 24px; }
+    h1 { font-size: 1.4rem; color: #f0c678; margin-bottom: 6px; }
+    .subtitle { color: #888; font-size: 0.85rem; margin-bottom: 24px; }
+    .login-card { background: #252525; border: 1px solid #333; border-radius: 12px; padding: 28px; max-width: 500px; margin: 0 auto 32px; }
+    label { display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #888; margin-bottom: 5px; margin-top: 14px; }
+    input[type=email], input[type=password] { width: 100%; padding: 10px 14px; background: #1a1a1a; border: 1.5px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 0.9rem; }
+    input:focus { outline: none; border-color: #f0c678; }
+    .btn { padding: 12px 24px; background: #f0c678; color: #1a1a1a; border: none; border-radius: 8px; font-size: 0.95rem; font-weight: 700; cursor: pointer; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-full { width: 100%; margin-top: 16px; }
+    .btn-outline { background: transparent; border: 1.5px solid #555; color: #ccc; padding: 8px 18px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+    .section { margin-bottom: 32px; }
+    .section-title { font-size: 1rem; font-weight: 700; color: #f0c678; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #333; }
+    .items-grid { display: grid; gap: 10px; }
+    .item-row { display: grid; grid-template-columns: 1fr 90px 80px; gap: 10px; align-items: center; background: #252525; border: 1px solid #333; border-radius: 8px; padding: 10px 14px; }
+    .item-name { font-size: 0.9rem; font-weight: 600; }
+    .item-qty { text-align: center; }
+    input[type=number] { width: 100%; padding: 6px 8px; background: #1a1a1a; border: 1.5px solid #333; border-radius: 6px; color: #e0e0e0; font-size: 0.85rem; text-align: center; }
+    .item-unit { font-size: 0.78rem; color: #888; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.7rem; font-weight: 700; }
+    .badge-equip { background: rgba(33,150,243,0.2); color: #90caf9; }
+    .badge-insumo { background: rgba(76,175,80,0.2); color: #a5d6a7; }
+    #log { background: #111; border-radius: 8px; padding: 16px; font-family: monospace; font-size: 0.78rem; max-height: 250px; overflow-y: auto; margin-top: 20px; display: none; }
+    .ok { color: #4caf50; }
+    .err { color: #f44336; }
+    .info { color: #90caf9; }
+    .warn { color: #ffb74d; }
+    #done-msg { display: none; margin-top: 16px; padding: 14px 18px; background: rgba(76,175,80,0.15); border: 1px solid rgba(76,175,80,0.4); border-radius: 8px; color: #81c784; font-size: 0.9rem; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
+    #items-section { display: none; }
+  </style>
+</head>
+<body>
+<h1>📦 Cadastrar Itens da Planilha</h1>
+<p class="subtitle">Faça login, ajuste as quantidades se necessário, e clique em "Salvar Todos os Itens".</p>
+
+<div class="login-card" id="login-card">
+  <label>E-mail do Administrador</label>
+  <input type="email" id="email" placeholder="admin@exemplo.com" />
+  <label>Senha</label>
+  <input type="password" id="password" placeholder="sua senha" />
+  <button class="btn btn-full" id="login-btn" onclick="doLogin()">Entrar e Ver Itens</button>
+</div>
+
+<div id="items-section">
+  <div class="controls">
+    <button class="btn" id="save-btn" onclick="saveAll()">💾 Salvar Todos os Itens</button>
+    <button class="btn-outline" onclick="zerarQtds()">Zerar Quantidades</button>
+    <span id="org-display" style="font-size:0.8rem; color:#888; align-self:center;"></span>
+  </div>
+
+  <div class="section">
+    <div class="section-title">🔧 Equipamentos — MATERIAL</div>
+    <div class="items-grid" id="equip-grid"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">🛒 Insumos e Materiais — CARDÁPIO</div>
+    <div class="items-grid" id="insumo-grid"></div>
+  </div>
+
+  <button class="btn btn-full" style="margin-top:8px;" onclick="saveAll()">💾 Salvar Todos os Itens no Estoque</button>
+  <div id="log"></div>
+  <div id="done-msg">✅ Todos os itens foram salvos! <a href="/" style="color:#f0c678;">Voltar para o sistema →</a></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, signInWithEmailAndPassword
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, collection, getDocs, setDoc, doc, query, where, getDoc,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCNZDe77c7s8asZe49tcvl5ydF-OtEuLlY",
+  authDomain: "estoque-me-f456b.firebaseapp.com",
+  projectId: "estoque-me-f456b",
+  storageBucket: "estoque-me-f456b.firebasestorage.app",
+  messagingSenderId: "131883906010",
+  appId: "1:131883906010:web:c802d9ae13ac6981ed86e3"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+let currentOrgId = null;
+
+const EQUIPAMENTOS = [
+  { name: "Ombrelo / Guarda-Chuva", unit: "un" },
+  { name: "Lâmpadas", unit: "un" },
+  { name: "Cesto de Flores", unit: "un" },
+  { name: "Moinho", unit: "un" },
+  { name: "Xícara / Copa", unit: "un" },
+  { name: "Porta Filtro", unit: "un" },
+  { name: "Filtro", unit: "un" },
+  { name: "Mangueira de Esgoto", unit: "un" },
+  { name: "Barra de Esgoto", unit: "un" },
+  { name: "Tamper", unit: "un" },
+  { name: "Pincel", unit: "un" },
+  { name: "Bombacha de Compactação", unit: "un" },
+  { name: "Gaiola de Esgoto", unit: "un" },
+  { name: "Balde de Água", unit: "un" },
+  { name: "Lixeira", unit: "un" },
+  { name: "Caixa de Gelo com Pá", unit: "un" },
+  { name: "Pitcher Grandes 100ml", unit: "un" },
+  { name: "Pitcher 600ml", unit: "un" },
+  { name: "Pitcher 335ml", unit: "un" },
+  { name: "Pitcher 100ml", unit: "un" },
+  { name: "Pamper / Colher / Tesoura", unit: "un" },
+  { name: "Polvilhador", unit: "un" },
+  { name: "Prato", unit: "un" },
+  { name: "Garrafa de Chantilly", unit: "un" },
+  { name: "Organizador de Açúcar", unit: "un" },
+  { name: "Máquina Bunn", unit: "un" },
+  { name: "Filtro Bunn", unit: "un" },
+  { name: "Água Bunn", unit: "un" },
+  { name: "Bisnagas", unit: "un" },
+  { name: "Suqueira", unit: "un" },
+  { name: "Bombador", unit: "un" },
+  { name: "Jabra", unit: "un" },
+  { name: "Garraf de Chantily", unit: "un" },
+];
+
+const INSUMOS = [
+  { name: "Café Grão", unit: "kg", qty: 0 },
+  { name: "Leite Integral", unit: "L", qty: 0 },
+  { name: "Pacote 250 Gramas (Café)", unit: "un", qty: 0 },
+  { name: "Água Tônica", unit: "un", qty: 0 },
+  { name: "Açúcar", unit: "kg", qty: 0 },
+  { name: "Adoçante", unit: "un", qty: 0 },
+  { name: "Mexedor", unit: "un", qty: 0 },
+  { name: "Canudo", unit: "un", qty: 0 },
+  { name: "Guardanapo", unit: "un", qty: 0 },
+  { name: "Xarope Caramelo", unit: "un", qty: 0 },
+  { name: "Xarope Avelã", unit: "un", qty: 0 },
+  { name: "Xarope Baunilha", unit: "un", qty: 0 },
+  { name: "Xarope Limão", unit: "un", qty: 0 },
+  { name: "Chocolate Quente", unit: "kg", qty: 0 },
+  { name: "Calda Chocolate / Caramelo", unit: "un", qty: 0 },
+  { name: "Nutella", unit: "un", qty: 0 },
+  { name: "Pistache", unit: "un", qty: 0 },
+  { name: "Chantilly", unit: "un", qty: 0 },
+  { name: "Cápsula de Gás", unit: "un", qty: 0 },
+  { name: "Álcool", unit: "L", qty: 0 },
+  { name: "Stencil", unit: "un", qty: 0 },
+  { name: "Adesivos", unit: "un", qty: 0 },
+  { name: "Chocolate para Polvilhar", unit: "g", qty: 0 },
+  { name: "Saco de Lixo", unit: "un", qty: 0 },
+  { name: "Petit Full", unit: "un", qty: 0 },
+  { name: "Vasilha Petit 100ml", unit: "un", qty: 0 },
+  { name: "Copinhos 700ml", unit: "un", qty: 0 },
+  { name: "Copos 100ml", unit: "un", qty: 0 },
+  { name: "Copos Papel 180ml", unit: "un", qty: 0 },
+  { name: "Saco de Gelo", unit: "un", qty: 0 },
+];
+
+function slugify(str) {
+  return str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function buildGrid(containerId, items, category) {
+  const grid = document.getElementById(containerId);
+  grid.innerHTML = "";
+  items.forEach((item, i) => {
+    const row = document.createElement("div");
+    row.className = "item-row";
+    row.innerHTML = `
+      <div>
+        <div class="item-name">${item.name}</div>
+        <span class="badge ${category === "Equipamentos" ? "badge-equip" : "badge-insumo"}">${category}</span>
+      </div>
+      <div class="item-qty">
+        <input type="number" min="0" step="0.5" value="${item.qty || 0}" id="qty-${containerId}-${i}" />
+      </div>
+      <div class="item-unit" style="text-align:center;">
+        <input type="text" value="${item.unit}" id="unit-${containerId}-${i}" style="width:100%; padding:6px 8px; background:#1a1a1a; border:1.5px solid #333; border-radius:6px; color:#aaa; font-size:0.8rem; text-align:center;" />
+      </div>
+    `;
+    grid.appendChild(row);
+  });
+}
+
+const logEl = document.getElementById("log");
+function log(msg, cls = "info") {
+  logEl.style.display = "block";
+  const line = document.createElement("div");
+  line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+async function resolveOrgId(user) {
+  try {
+    const s = await getDocs(query(collection(db, "organization_members"), where("userId", "==", user.uid)));
+    if (!s.empty && s.docs[0].data().organizationId) return s.docs[0].data().organizationId;
+  } catch(e) {}
+  try {
+    const email = (user.email || "").toLowerCase();
+    const s = await getDocs(query(collection(db, "organization_members"), where("email", "==", email)));
+    if (!s.empty && s.docs[0].data().organizationId) return s.docs[0].data().organizationId;
+  } catch(e) {}
+  try {
+    const s = await getDocs(query(collection(db, "organizations"), where("ownerUid", "==", user.uid)));
+    if (!s.empty) return s.docs[0].id;
+  } catch(e) {}
+  try {
+    const d = await getDoc(doc(db, "usuarios", user.uid));
+    if (d.exists() && d.data().organizationId) return d.data().organizationId;
+  } catch(e) {}
+  return null;
+}
+
+window.doLogin = async function() {
+  const email = document.getElementById("email").value.trim();
+  const pass = document.getElementById("password").value;
+  const btn = document.getElementById("login-btn");
+  if (!email || !pass) { alert("Preencha e-mail e senha."); return; }
+  btn.disabled = true;
+  btn.textContent = "Entrando...";
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    currentOrgId = await resolveOrgId(cred.user);
+    if (!currentOrgId) throw new Error("Organização não encontrada para este usuário.");
+    document.getElementById("org-display").textContent = `Organização: ${currentOrgId}`;
+    document.getElementById("login-card").style.display = "none";
+    document.getElementById("items-section").style.display = "block";
+    buildGrid("equip-grid", EQUIPAMENTOS, "Equipamentos");
+    buildGrid("insumo-grid", INSUMOS, "Insumos");
+    window.scrollTo(0, 0);
+  } catch(e) {
+    alert("Erro: " + e.message);
+    btn.disabled = false;
+    btn.textContent = "Entrar e Ver Itens";
+  }
+};
+
+window.zerarQtds = function() {
+  document.querySelectorAll("input[type=number]").forEach(el => el.value = 0);
+};
+
+window.saveAll = async function() {
+  if (!currentOrgId) { alert("Faça login primeiro."); return; }
+  const btn = document.getElementById("save-btn");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+
+  let saved = 0;
+  let errors = 0;
+
+  async function saveItem(item, containerId, idx, category) {
+    const qty = parseFloat(document.getElementById(`qty-${containerId}-${idx}`)?.value || 0) || 0;
+    const unit = document.getElementById(`unit-${containerId}-${idx}`)?.value || item.unit;
+    const itemId = slugify(item.name) + "-" + Math.random().toString(36).slice(2, 7);
+    try {
+      await setDoc(doc(db, "organizations", currentOrgId, "items", itemId), {
+        name: item.name,
+        category,
+        unit,
+        quantity: qty,
+        minStock: 0,
+        lastPrice: null,
+        notes: "",
+        priceHistory: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      log(`✓ ${item.name} (${qty} ${unit})`, "ok");
+      saved++;
+    } catch(e) {
+      log(`✗ ${item.name}: ${e.message}`, "err");
+      errors++;
+    }
+  }
+
+  log("Iniciando cadastro de itens...");
+
+  for (let i = 0; i < EQUIPAMENTOS.length; i++) {
+    await saveItem(EQUIPAMENTOS[i], "equip-grid", i, "Equipamentos");
+  }
+  for (let i = 0; i < INSUMOS.length; i++) {
+    await saveItem(INSUMOS[i], "insumo-grid", i, "Insumos");
+  }
+
+  log(`Concluído: ${saved} itens salvos, ${errors} erros.`, errors > 0 ? "warn" : "ok");
+  document.getElementById("done-msg").style.display = "block";
+  btn.textContent = "✓ Salvo!";
+};
+</script>
+</body>
+</html>
