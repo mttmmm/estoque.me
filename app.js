@@ -941,7 +941,6 @@ async function showApp(user) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
 
-  let startPage = 'events';
 
   // Garantir que a role e permissões estão atualizadas, buscando PRIMEIRO na organização (fonte da verdade)
   try {
