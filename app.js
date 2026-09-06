@@ -38,13 +38,16 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
 
-// Data collection helpers — apontam para as coleções globais do Firestore
-// (organizationId é usado como campo nos documentos para isolamento por org)
+// Data collection helpers — todas as coleções de negócio ficam dentro da organização atual.
 function orgCol(path) {
-  return collection(db, path);
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) throw new Error('Organização não selecionada para carregar dados.');
+  return collection(db, 'organizations', orgId, path);
 }
 function orgDoc(path, id) {
-  return doc(db, path, id);
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) throw new Error('Organização não selecionada para salvar dados.');
+  return doc(db, 'organizations', orgId, path, id);
 }
 
 // Diagnóstico: confirma no console que o módulo foi carregado
@@ -764,11 +767,16 @@ async function findInvitedMember(email, organizationCode) {
   const code = normalizeAccessCode(inviteToken);
   const snap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normalizedEmail)));
   const matches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
   return matches.find(m => {
-    const memberCode = normalizeAccessCode(m.organizationCode || m.inviteCode || '');
-    const memberEmail = String(m.email || '').toLowerCase();
-    return (code && memberCode === code) || (inviteToken && memberEmail === inviteToken);
-  }) || matches[0] || null;
+    const memberInvite = String(m.inviteCode || m.organizationId || '').toLowerCase().trim();
+    const memberOrgId = String(m.organizationId || '').toLowerCase().trim();
+    const memberCode = normalizeAccessCode(m.organizationCode || '');
+    return (
+      (inviteToken && (memberInvite === inviteToken || memberOrgId === inviteToken)) ||
+      (code && memberCode === code)
+    );
+  }) || null;
 }
 
 async function registerCollaborator(e) {
@@ -795,10 +803,15 @@ async function registerCollaborator(e) {
     await updateProfile(credential.user, { displayName: name });
 
     const invited = await findInvitedMember(email, inviteValue);
-    const organizationCode = invited?.organizationCode || invited?.inviteCode || normalizeAccessCode(inviteValue);
+    if (!invited?.organizationId) {
+      throw new Error('Convite inválido ou não encontrado para este e-mail.');
+    }
+
+    const organizationCode = invited.organizationCode || '';
+    const inviteCode = invited.inviteCode || invited.organizationId;
     const role = invited?.role || 'colaborador';
     const permissions = invited?.permissions || ['equipamentos', 'events'];
-    const organizationId = invited?.organizationId || organizationCode || getInviteToken(inviteValue);
+    const organizationId = invited.organizationId;
 
     await setDoc(doc(db, 'usuarios', credential.user.uid), {
       name,
@@ -807,6 +820,7 @@ async function registerCollaborator(e) {
       permissions,
       organizationId,
       organizationCode,
+      inviteCode,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -884,6 +898,7 @@ async function registerOrganization(e) {
     await updateProfile(credential.user, { displayName: ownerName });
 
     const organizationId = makeOrganizationId(orgName, credential.user.uid);
+    const inviteCode = organizationId;
     const adminPermissions = ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'];
 
     await setDoc(doc(db, 'organizations', organizationId), {
@@ -891,6 +906,7 @@ async function registerOrganization(e) {
       ownerUid: credential.user.uid,
       ownerEmail: email,
       accessCode,
+      inviteCode,
       status: 'active',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
@@ -903,6 +919,7 @@ async function registerOrganization(e) {
       permissions: adminPermissions,
       organizationId,
       organizationCode: accessCode,
+      inviteCode,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -913,6 +930,7 @@ async function registerOrganization(e) {
       userId: credential.user.uid,
       organizationId,
       organizationCode: accessCode,
+      inviteCode,
       role: 'admin',
       roleName: 'Administrador (Total)',
       permissions: adminPermissions,
@@ -1004,29 +1022,62 @@ function aplicarPermissoes() {
 
 async function showApp(user) {
   destroyLandingGlowCursor();
-  document.getElementById('login-screen').style.display = 'none';
-  document.getElementById('app').style.display = 'block';
+  localStorage.removeItem('currentOrgId');
+  localStorage.removeItem('userRole');
+  localStorage.removeItem('userPermissions');
 
-  // Garantir que a role e permissões estão atualizadas, buscando PRIMEIRO na organização (fonte da verdade)
   try {
     const normEmail = (user.email || '').toLowerCase().trim();
     let memberData = null;
     let memberDocId = null;
 
-    try {
+    const userDoc = await getDoc(doc(db, 'usuarios', user.uid));
+    const userData = userDoc.exists() ? userDoc.data() : null;
+
+    const orgByUserSnap = await getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid)));
+    if (!orgByUserSnap.empty) {
+      memberData = orgByUserSnap.docs[0].data();
+      memberDocId = orgByUserSnap.docs[0].id;
+    }
+
+    if (!memberData) {
       const orgByEmailSnap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normEmail)));
-      if (!orgByEmailSnap.empty) {
-        memberData = orgByEmailSnap.docs[0].data();
-        memberDocId = orgByEmailSnap.docs[0].id;
-      } else {
-        const orgByUserSnap = await getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid)));
-        if (!orgByUserSnap.empty) {
-          memberData = orgByUserSnap.docs[0].data();
-          memberDocId = orgByUserSnap.docs[0].id;
-        }
+      const exactInvite = orgByEmailSnap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .find(m => !m.userId || m.userId === user.uid);
+      if (exactInvite) {
+        memberData = exactInvite;
+        memberDocId = exactInvite.id;
       }
-    } catch (orgErr) {
-      console.warn('[estoque-me] Falha ao consultar organization_members:', orgErr);
+    }
+
+    if (!memberData && userData?.organizationId) {
+      memberData = {
+        role: userData.role || 'colaborador',
+        permissions: Array.isArray(userData.permissions) ? userData.permissions : [],
+        organizationId: userData.organizationId,
+        organizationCode: userData.organizationCode || '',
+        inviteCode: userData.inviteCode || userData.organizationId
+      };
+    }
+
+    if (!memberData) {
+      const ownedOrgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
+      if (!ownedOrgSnap.empty) {
+        const orgDocSnap = ownedOrgSnap.docs[0];
+        const orgData = orgDocSnap.data();
+        memberData = {
+          role: 'admin',
+          permissions: ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'],
+          organizationId: orgDocSnap.id,
+          organizationCode: orgData.accessCode || '',
+          inviteCode: orgData.inviteCode || orgDocSnap.id
+        };
+      }
+    }
+
+    if (!memberData?.organizationId) {
+      throw new Error('Este usuário não está vinculado a nenhuma organização.');
     }
 
     if (memberData) {
@@ -1034,22 +1085,21 @@ async function showApp(user) {
       const perms = Array.isArray(memberData.permissions) ? memberData.permissions : [];
       localStorage.setItem('userRole', role);
       localStorage.setItem('userPermissions', JSON.stringify(perms));
-      // Save org id for multi-tenant data isolation
-      if (memberData.organizationId) {
-        localStorage.setItem('currentOrgId', memberData.organizationId);
-      }
+      localStorage.setItem('currentOrgId', memberData.organizationId);
 
-      // Sincronizar doc do usuário na coleção usuarios
       try {
         await setDoc(doc(db, 'usuarios', user.uid), {
+          name: user.displayName || normEmail.split('@')[0],
           role,
           permissions: perms,
           email: normEmail,
+          organizationId: memberData.organizationId,
+          organizationCode: memberData.organizationCode || '',
+          inviteCode: memberData.inviteCode || memberData.organizationId,
           updatedAt: serverTimestamp()
         }, { merge: true });
       } catch (_) {}
 
-      // Vincular userId no membro se ainda não constar
       if (memberDocId && !memberData.userId) {
         try {
           await updateDoc(doc(db, 'organization_members', memberDocId), {
@@ -1059,86 +1109,18 @@ async function showApp(user) {
           });
         } catch (_) {}
       }
-    } else {
-      // Se não tem em organization_members, checar na coleção usuarios
-      const userDoc = await getDoc(doc(db, 'usuarios', user.uid));
-      if (userDoc.exists()) {
-        const data = userDoc.data();
-        const role = data.role || 'colaborador';
-        localStorage.setItem('userRole', role);
-        if (data.organizationId) localStorage.setItem('currentOrgId', data.organizationId);
-        if (data.permissions && Array.isArray(data.permissions) && data.permissions.length) {
-          localStorage.setItem('userPermissions', JSON.stringify(data.permissions));
-        } else if (role === 'admin') {
-          localStorage.setItem('userPermissions', JSON.stringify(['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization']));
-        } else {
-          localStorage.setItem('userPermissions', JSON.stringify(['events']));
-        }
-      } else {
-        // Checar se é owner de alguma organização
-        let isOwner = false;
-        try {
-          const orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
-          if (!orgSnap.empty) isOwner = true;
-        } catch (_) {}
-
-        const role = isOwner ? 'admin' : 'colaborador';
-        const perms = role === 'admin'
-          ? ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization']
-          : ['events'];
-        localStorage.setItem('userRole', role);
-        localStorage.setItem('userPermissions', JSON.stringify(perms));
-
-        try {
-          await setDoc(doc(db, 'usuarios', user.uid), {
-            name: user.displayName || normEmail.split('@')[0],
-            email: normEmail,
-            role,
-            permissions: perms,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        } catch (_) {}
-      }
-    }
-
-    // ── Fallback: se currentOrgId ainda está nulo, buscar na coleção organizations ──
-    if (!localStorage.getItem('currentOrgId')) {
-      try {
-        // Procurar org onde o usuário é owner
-        let orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
-        if (orgSnap.empty) {
-          orgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerEmail', '==', normEmail)));
-        }
-        if (!orgSnap.empty) {
-          const orgId = orgSnap.docs[0].id;
-          localStorage.setItem('currentOrgId', orgId);
-          console.log('[estoque-me] organizationId resolvido via organizations:', orgId);
-
-          // Patch de volta no organization_members e usuarios para próximos logins
-          if (memberDocId) {
-            try { await updateDoc(doc(db, 'organization_members', memberDocId), { organizationId: orgId, updatedAt: serverTimestamp() }); } catch(_) {}
-          }
-          try { await updateDoc(doc(db, 'usuarios', user.uid), { organizationId: orgId, updatedAt: serverTimestamp() }); } catch(_) {}
-        } else {
-          // Último fallback: usar uid como org id (admin solo sem org cadastrada)
-          localStorage.setItem('currentOrgId', user.uid);
-          console.warn('[estoque-me] Nenhuma org encontrada, usando uid como orgId temporário:', user.uid);
-        }
-      } catch (fallbackErr) {
-        console.warn('[estoque-me] Fallback de organizationId falhou:', fallbackErr);
-        localStorage.setItem('currentOrgId', user.uid);
-      }
     }
 
   } catch (err) {
     console.warn('[estoque-me] Erro ao carregar perfil do usuário:', err);
-    localStorage.setItem('userRole', 'colaborador');
-    localStorage.setItem('userPermissions', JSON.stringify(['events']));
-    if (!localStorage.getItem('currentOrgId')) {
-      localStorage.setItem('currentOrgId', user.uid);
-    }
+    await signOut(auth);
+    showLogin();
+    setAuthError('login-error', 'Este usuário não está vinculado a uma organização. Crie uma organização ou entre por convite.');
+    return;
   }
+
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
 
   const isAdm = localStorage.getItem('userRole') === 'admin';
   const pageOrder = ['events', 'inventory', 'patrimonio', 'dashboard', 'financial', 'charts', 'movements', 'organization'];
@@ -1303,7 +1285,6 @@ async function loadItems() {
     const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     items = mergeDuplicateItemsForDisplay(rawItems);
-    await ensureDefaultInventoryItems();
     updateCategoryFilters();
   } catch (err) {
     items = [];
@@ -3161,6 +3142,7 @@ async function saveEvent(e) {
     attachments: currentEventAttachments,
     coverUrl: coverUrl,
     token,
+    publicAccess: true,
     status: id ? (events.find(ev=>ev.id===id)?.status || 'open') : 'open',
     updatedAt: serverTimestamp()
   };
@@ -3675,6 +3657,7 @@ async function confirmImportExcel() {
       attachments: [],
       coverUrl: '',
       token: genToken(),
+      publicAccess: true,
       status: 'open',
       createdAt: serverTimestamp()
     };
@@ -4248,8 +4231,13 @@ async function generateEventLink(id) {
   const ev = events.find(e => e.id === id);
   if (!ev) return;
 
-  // Inclui .html para compatibilidade perfeita no Vercel e hospedagens estáticas
-  const url = `${window.location.origin}/event-public.html?id=${ev.id}`;
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) {
+    toast('Organização atual não encontrada. Entre novamente.', 'error');
+    return;
+  }
+
+  const url = `${window.location.origin}/event-public.html?org=${encodeURIComponent(orgId)}&id=${encodeURIComponent(ev.id)}`;
 
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url).then(() => {
@@ -4268,13 +4256,16 @@ async function generateEventLink(id) {
 async function generateCollaboratorLink(id) {
   const ev = events.find(e => e.id === id);
   if (!ev) return;
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) {
+    toast('Organização atual não encontrada. Entre novamente.', 'error');
+    return;
+  }
 
-  // Se o evento tiver um token específico do colaborador, usa ele; senão,
-  // gera o link padrão da página pública com o id do evento.
   const token = ev.collaboratorToken || ev.publicToken || ev.token || '';
   const url = token
-    ? `${window.location.origin}/event-public.html?token=${encodeURIComponent(token)}`
-    : `${window.location.origin}/event-public.html?id=${ev.id}`;
+    ? `${window.location.origin}/event-public.html?org=${encodeURIComponent(orgId)}&token=${encodeURIComponent(token)}`
+    : `${window.location.origin}/event-public.html?org=${encodeURIComponent(orgId)}&id=${encodeURIComponent(ev.id)}`;
 
   const message = token
     ? 'Link do colaborador copiado com sucesso!'
@@ -4658,7 +4649,11 @@ window.viewEventDetail = viewEventDetail;
 async function loadOrganizationMembers() {
   try {
     const orgId = localStorage.getItem('currentOrgId');
-    const membersQuery = orgId ? query(collection(db, 'organization_members'), where('organizationId', '==', orgId)) : collection(db, 'organization_members');
+    if (!orgId) {
+      organizationMembers = [];
+      return;
+    }
+    const membersQuery = query(collection(db, 'organization_members'), where('organizationId', '==', orgId));
     const snap = await getDocs(membersQuery);
     organizationMembers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
@@ -4677,15 +4672,16 @@ async function loadOrganizationMembers() {
       }
     }
 
-    // Se a coleção estiver vazia, adiciona o Administrador padrão
-    if (organizationMembers.length === 0) {
+    // Se a organização antiga não tiver membro admin registrado, cria somente para o usuário logado.
+    if (organizationMembers.length === 0 && auth.currentUser) {
       const defaultAdmin = {
         name: 'Administrador',
         email: auth.currentUser?.email || 'admin@estoque.me',
         role: 'admin',
         roleName: 'Administrador (Total)',
         status: 'active',
-        organizationId: localStorage.getItem('currentOrgId') || '',
+        organizationId: orgId,
+        inviteCode: orgId,
         permissions: ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'],
         createdAt: serverTimestamp()
       };
@@ -4876,6 +4872,12 @@ async function saveMember(e) {
   const email = document.getElementById('member-email').value.trim().toLowerCase();
   const role = document.getElementById('member-role').value;
   const currentMember = organizationMembers.find(m => auth.currentUser && m.email === auth.currentUser.email);
+  const orgId = localStorage.getItem('currentOrgId');
+
+  if (!orgId) {
+    toast('Organização atual não encontrada. Entre novamente.', 'error');
+    return;
+  }
 
   const checkedPerms = Array.from(document.querySelectorAll('#member-form input[name="permissions"]:checked')).map(cb => cb.value);
 
@@ -4894,8 +4896,9 @@ async function saveMember(e) {
     role,
     roleName: roleLabels[role] || role,
     permissions: checkedPerms,
-    organizationId: localStorage.getItem('currentOrgId') || currentMember?.organizationId || '',
-    organizationCode: currentMember?.organizationCode || currentMember?.inviteCode || ORGANIZATION_ACCESS_CODES[0] || '',
+    organizationId: orgId,
+    organizationCode: currentMember?.organizationCode || '',
+    inviteCode: currentMember?.inviteCode || orgId,
     status: 'active',
     updatedAt: serverTimestamp()
   };
@@ -4967,8 +4970,12 @@ async function deleteMember(id) {
 
 function copyOrganizationInviteLink() {
   const currentMember = organizationMembers.find(m => auth.currentUser && m.email === auth.currentUser.email);
-  const organizationCode = currentMember?.organizationCode || currentMember?.inviteCode || ORGANIZATION_ACCESS_CODES[0] || 'org';
-  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(organizationCode)}`;
+  const inviteCode = currentMember?.inviteCode || localStorage.getItem('currentOrgId') || '';
+  if (!inviteCode) {
+    toast('Organização atual não encontrada. Entre novamente.', 'error');
+    return;
+  }
+  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(inviteCode)}`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(inviteUrl).then(() => {
       toast('Link de convite da organização copiado!', 'success');
@@ -4983,7 +4990,7 @@ function copyOrganizationInviteLink() {
 function copyMemberInvite(id) {
   const member = organizationMembers.find(m => m.id === id);
   if (!member) return;
-  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(member.email)}`;
+  const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(member.inviteCode || member.organizationId || '')}`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(inviteUrl).then(() => {
       toast(`Link de acesso para ${member.name} copiado!`, 'success');

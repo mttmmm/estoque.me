@@ -326,11 +326,14 @@ const auth = getAuth(app);
 const db   = getFirestore(app);
 
 let currentEventDoc = null;
+let currentEventRef = null;
 let eventItems = [];
 let itemsCatalog = [];
 const itemCheckedState = {};
 
-const eventParam = new URLSearchParams(window.location.search).get('id') || new URLSearchParams(window.location.search).get('token');
+const publicParams = new URLSearchParams(window.location.search);
+const orgParam = publicParams.get('org');
+const eventParam = publicParams.get('id') || publicParams.get('token');
 
 function convertUnits(val, fromUnit, toUnit) {
   const v = parseFloat(val) || 0;
@@ -353,8 +356,13 @@ async function init() {
   try {
     try { await signInAnonymously(auth); } catch(e) {}
 
+    if (!orgParam) {
+      showError("Link inválido: organização não informada. Peça um novo link ao administrador.");
+      return;
+    }
+
     try {
-      const itemSnap = await getDocs(collection(db, 'items'));
+      const itemSnap = await getDocs(collection(db, 'organizations', orgParam, 'items'));
       itemsCatalog = itemSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch(e) {}
 
@@ -372,29 +380,27 @@ async function init() {
 
 async function loadEventByIdOrToken(param) {
   currentEventDoc = null;
+  currentEventRef = null;
+  const eventsCol = collection(db, 'organizations', orgParam, 'events');
 
   // 1. Direct ID lookup
   try {
-    const directSnap = await getDoc(doc(db, 'events', param));
+    const directRef = doc(db, 'organizations', orgParam, 'events', param);
+    const directSnap = await getDoc(directRef);
     if (directSnap.exists()) {
       currentEventDoc = directSnap;
+      currentEventRef = directRef;
     }
   } catch(e) {}
 
   // 2. Token lookup
   if (!currentEventDoc) {
     try {
-      const qSnap = await getDocs(query(collection(db, 'events'), where('token', '==', param)));
-      if (!qSnap.empty) currentEventDoc = qSnap.docs[0];
-    } catch(e) {}
-  }
-
-  // 3. Fallback scan
-  if (!currentEventDoc) {
-    try {
-      const allSnap = await getDocs(collection(db, 'events'));
-      const matched = allSnap.docs.find(d => d.id === param || d.data().token === param);
-      if (matched) currentEventDoc = matched;
+      const qSnap = await getDocs(query(eventsCol, where('token', '==', param)));
+      if (!qSnap.empty) {
+        currentEventDoc = qSnap.docs[0];
+        currentEventRef = currentEventDoc.ref;
+      }
     } catch(e) {}
   }
 
@@ -418,20 +424,6 @@ async function loadEventByIdOrToken(param) {
 }
 
 async function handleMissingParam() {
-  try {
-    const allSnap = await getDocs(collection(db, 'events'));
-    const openEvs = allSnap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      .filter(e => e.status !== 'closed');
-
-    if (openEvs.length > 0) {
-      showError("Você abriu o link geral. Selecione abaixo qual evento deseja responder:");
-      const picker = document.getElementById('event-picker');
-      picker.innerHTML = openEvs.map(e => `<option value="${e.id}">${esc(e.name)} (${formatDate(e.date)}) — ${esc(e.responsible||'')}</option>`).join('');
-      document.getElementById('event-selector-wrap').style.display = 'block';
-      return;
-    }
-  } catch(e) {}
   showError("Nenhum evento especificado na URL. Copie o link completo enviado pelo administrador.");
 }
 
@@ -452,6 +444,7 @@ function renderItemList() {
     consSec.style.display = 'block';
     consumablesContainer.innerHTML = '<p style="text-align:center; padding:20px; color:var(--text-muted);">Nenhum item cadastrado neste evento.</p>';
     return;
+  }
   let hasEquip = false;
   let hasConsumables = false;
 
@@ -576,7 +569,9 @@ window.submitReturnReport = async function() {
 
     const notesVal = document.getElementById('pub-notes').value.trim();
 
-    await updateDoc(doc(db, 'events', currentEventDoc.id), {
+    if (!currentEventRef) throw new Error('Referência do evento não encontrada.');
+
+    await updateDoc(currentEventRef, {
       items: updatedItems,
       status: 'returned_pending',
       publicNotes: notesVal,
@@ -591,7 +586,6 @@ window.submitReturnReport = async function() {
     btn.disabled = false;
     btn.querySelector('span').textContent = 'Enviar Relatório de Retorno';
   }
-};
 };
 
 function showError(msg) {
