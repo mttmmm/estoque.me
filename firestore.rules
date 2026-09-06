@@ -46,7 +46,8 @@ service cloud.firestore {
     // ── Organizações (metadados) ───────────────────────────────
 
     match /organizations/{orgId} {
-      allow read: if belongsToOrg(orgId);
+      allow read: if belongsToOrg(orgId)
+        || (isLoggedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isLoggedIn() && request.resource.data.ownerUid == request.auth.uid;
       allow update, delete: if isOrgAdmin(orgId);
 
@@ -76,9 +77,11 @@ service cloud.firestore {
     // ── Membros da organização ─────────────────────────────────
 
     match /organization_members/{doc} {
-      allow read: if belongsToOrg(resource.data.organizationId)
-        || (isLoggedIn() && resource.data.email == request.auth.token.email);
-      allow create: if isOrgAdmin(request.resource.data.organizationId);
+      allow read: if (isLoggedIn() && resource.data.userId == request.auth.uid)
+        || (isLoggedIn() && resource.data.email == request.auth.token.email)
+        || belongsToOrg(resource.data.organizationId);
+      allow create: if isOrgAdmin(request.resource.data.organizationId)
+        || (isLoggedIn() && request.resource.data.userId == request.auth.uid);
       allow update: if isOrgAdmin(resource.data.organizationId)
         || (
           isLoggedIn()
