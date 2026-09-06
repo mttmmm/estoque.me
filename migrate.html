@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Migração de Dados — Estoque Itinerante</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #1a1a1a; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { background: #252525; border: 1px solid #333; border-radius: 12px; padding: 36px 32px; max-width: 640px; width: 100%; }
+    h1 { font-size: 1.5rem; color: #f0c678; margin-bottom: 8px; }
+    p { color: #aaa; font-size: 0.9rem; line-height: 1.6; margin-bottom: 20px; }
+    .field { margin-bottom: 16px; }
+    label { display: block; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #888; margin-bottom: 6px; }
+    input { width: 100%; padding: 10px 14px; background: #1a1a1a; border: 1.5px solid #333; border-radius: 8px; color: #e0e0e0; font-size: 0.95rem; }
+    input:focus { outline: none; border-color: #f0c678; }
+    button { width: 100%; padding: 14px; background: #f0c678; color: #1a1a1a; border: none; border-radius: 8px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 8px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #log { margin-top: 24px; background: #111; border-radius: 8px; padding: 16px; font-family: monospace; font-size: 0.8rem; max-height: 300px; overflow-y: auto; display: none; }
+    .ok { color: #4caf50; }
+    .err { color: #f44336; }
+    .info { color: #90caf9; }
+    .warn { color: #ffb74d; }
+    #done-msg { display: none; margin-top: 16px; padding: 14px 18px; background: rgba(76,175,80,0.15); border: 1px solid rgba(76,175,80,0.4); border-radius: 8px; color: #81c784; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>🔄 Migração de Dados</h1>
+  <p>Esta página migra seus itens, eventos, movimentações e patrimônio das coleções globais para as subcoleções da sua organização. Execute apenas uma vez. Faça login com a conta de administrador antes de prosseguir.</p>
+
+  <div class="field">
+    <label>E-mail do Administrador</label>
+    <input type="email" id="email" placeholder="admin@exemplo.com" />
+  </div>
+  <div class="field">
+    <label>Senha</label>
+    <input type="password" id="password" placeholder="sua senha" />
+  </div>
+
+  <button id="start-btn" onclick="startMigration()">Entrar e Migrar Dados</button>
+
+  <div id="log"></div>
+  <div id="done-msg">✅ Migração concluída! Volte para o sistema e atualize a página — seus dados estarão de volta.</div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, signInWithEmailAndPassword
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, collection, getDocs, addDoc, doc, getDoc, setDoc,
+  query, where, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCNZDe77c7s8asZe49tcvl5ydF-OtEuLlY",
+  authDomain: "estoque-me-f456b.firebaseapp.com",
+  projectId: "estoque-me-f456b",
+  storageBucket: "estoque-me-f456b.firebasestorage.app",
+  messagingSenderId: "131883906010",
+  appId: "1:131883906010:web:c802d9ae13ac6981ed86e3"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const logEl = document.getElementById("log");
+function log(msg, cls = "info") {
+  logEl.style.display = "block";
+  const line = document.createElement("div");
+  line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+async function resolveOrgId(user) {
+  // 1. Tentar via organization_members
+  try {
+    const snap = await getDocs(query(collection(db, "organization_members"), where("userId", "==", user.uid)));
+    if (!snap.empty) {
+      const d = snap.docs[0].data();
+      if (d.organizationId) return d.organizationId;
+    }
+  } catch(e) {}
+
+  try {
+    const email = (user.email || "").toLowerCase();
+    const snap = await getDocs(query(collection(db, "organization_members"), where("email", "==", email)));
+    if (!snap.empty) {
+      const d = snap.docs[0].data();
+      if (d.organizationId) return d.organizationId;
+    }
+  } catch(e) {}
+
+  // 2. Tentar via organizations ownerUid
+  try {
+    const snap = await getDocs(query(collection(db, "organizations"), where("ownerUid", "==", user.uid)));
+    if (!snap.empty) return snap.docs[0].id;
+  } catch(e) {}
+
+  // 3. Tentar via usuarios/{uid}
+  try {
+    const uDoc = await getDoc(doc(db, "usuarios", user.uid));
+    if (uDoc.exists() && uDoc.data().organizationId) return uDoc.data().organizationId;
+  } catch(e) {}
+
+  return null;
+}
+
+async function migrateCollection(srcColName, orgId) {
+  log(`Lendo coleção global "${srcColName}"...`);
+  const srcSnap = await getDocs(collection(db, srcColName));
+  if (srcSnap.empty) {
+    log(`  → Coleção "${srcColName}" está vazia, nada a migrar.`, "warn");
+    return 0;
+  }
+
+  const destCol = collection(db, "organizations", orgId, srcColName);
+  // Verificar se subcoleção já tem dados
+  const destSnap = await getDocs(destCol);
+  const destNames = new Set(destSnap.docs.map(d => (d.data().name || d.data().code || d.id)));
+
+  let copied = 0;
+  let skipped = 0;
+
+  for (const srcDoc of srcSnap.docs) {
+    const data = srcDoc.data();
+    const nameKey = data.name || data.code || srcDoc.id;
+
+    if (destNames.has(nameKey)) {
+      log(`  → Já existe "${nameKey}", pulando.`, "warn");
+      skipped++;
+      continue;
+    }
+
+    try {
+      // Tentar preservar o mesmo ID usando setDoc
+      await setDoc(doc(db, "organizations", orgId, srcColName, srcDoc.id), {
+        ...data,
+        migratedAt: serverTimestamp()
+      });
+      log(`  ✓ Migrado: "${nameKey}"`, "ok");
+      copied++;
+    } catch(e) {
+      // Fallback: addDoc
+      try {
+        await addDoc(destCol, { ...data, migratedAt: serverTimestamp() });
+        log(`  ✓ Migrado (novo ID): "${nameKey}"`, "ok");
+        copied++;
+      } catch(e2) {
+        log(`  ✗ Falha ao migrar "${nameKey}": ${e2.message}`, "err");
+      }
+    }
+  }
+
+  log(`  → ${copied} migrado(s), ${skipped} ignorado(s) em "${srcColName}".`);
+  return copied;
+}
+
+window.startMigration = async function() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const btn = document.getElementById("start-btn");
+
+  if (!email || !password) { alert("Preencha e-mail e senha."); return; }
+
+  btn.disabled = true;
+  btn.textContent = "Aguarde...";
+
+  try {
+    log("Fazendo login...");
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    log(`Logado como ${cred.user.email}`, "ok");
+
+    log("Identificando organização...");
+    const orgId = await resolveOrgId(cred.user);
+
+    if (!orgId) {
+      log("ERRO: Não foi possível identificar sua organização. Certifique-se de que a conta está vinculada.", "err");
+      btn.disabled = false;
+      btn.textContent = "Entrar e Migrar Dados";
+      return;
+    }
+
+    log(`Organização identificada: ${orgId}`, "ok");
+    log("Iniciando migração de dados...");
+
+    const cols = ["items", "events", "movements", "assets"];
+    let total = 0;
+    for (const col of cols) {
+      try {
+        const n = await migrateCollection(col, orgId);
+        total += n;
+      } catch(e) {
+        log(`Erro ao migrar "${col}": ${e.message}`, "err");
+      }
+    }
+
+    log(`\nMigração concluída! ${total} documento(s) copiado(s) no total.`, "ok");
+    document.getElementById("done-msg").style.display = "block";
+    btn.textContent = "Migração Concluída ✓";
+
+  } catch(e) {
+    log(`Erro: ${e.message}`, "err");
+    btn.disabled = false;
+    btn.textContent = "Entrar e Migrar Dados";
+  }
+};
+</script>
+</body>
+</html>
