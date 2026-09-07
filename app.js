@@ -82,6 +82,28 @@ let currentEventTags = [];
 let currentEventMembers = [];
 let currentEventAttachments = [];
 let landingGlowCursor = null;
+let isShowingApp = false; // guard para evitar execuções paralelas de showApp()
+
+// ── Loading Overlay helpers ─────────────────────────────────
+function showLoadingOverlay(msg = 'Carregando seus dados…') {
+  const overlay = document.getElementById('app-loading-overlay');
+  const msgEl   = document.getElementById('app-loading-msg');
+  if (overlay) overlay.style.display = 'flex';
+  if (msgEl)   msgEl.textContent = msg;
+}
+
+function hideLoadingOverlay() {
+  const overlay = document.getElementById('app-loading-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+// ── Timeout helper — rejeita a promise após `ms` milissegundos ──
+function withTimeout(promise, ms = 12000, label = '') {
+  const timer = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error(`[timeout] ${label || 'operação'} demorou mais de ${ms}ms`)), ms)
+  );
+  return Promise.race([promise, timer]);
+}
 
 const DEFAULT_INVENTORY_ITEMS = [
   { name: 'Carrinho', category: 'Equipamentos', unit: 'un', quantity: 1 },
@@ -1040,21 +1062,33 @@ function aplicarPermissoes() {
 }
 
 async function showApp(user) {
+  // Guard: evita execuções paralelas (onAuthStateChanged pode disparar múltiplas vezes)
+  if (isShowingApp) return;
+  isShowingApp = true;
+
   destroyLandingGlowCursor();
   localStorage.removeItem('currentOrgId');
   localStorage.removeItem('userRole');
   localStorage.removeItem('userPermissions');
+
+  showLoadingOverlay('Verificando sua conta…');
 
   try {
     const normEmail = (user.email || '').toLowerCase().trim();
     let memberData = null;
     let memberDocId = null;
 
-    const userDoc = await getDoc(doc(db, 'usuarios', user.uid));
+    const userDoc = await withTimeout(
+      getDoc(doc(db, 'usuarios', user.uid)),
+      12000, 'carregar perfil'
+    );
     const userData = userDoc.exists() ? userDoc.data() : null;
 
     // Passo 1: busca pelo userId no organization_members (fonte de verdade para role/permissões)
-    const orgByUserSnap = await getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid)));
+    const orgByUserSnap = await withTimeout(
+      getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid))),
+      12000, 'buscar membro por userId'
+    );
     if (!orgByUserSnap.empty) {
       // Garante que o doc encontrado tem organizationId válido
       const validDoc = orgByUserSnap.docs.find(d => d.data().organizationId);
@@ -1066,7 +1100,10 @@ async function showApp(user) {
 
     // Passo 2: fallback por email (convite ainda não aceito)
     if (!memberData) {
-      const orgByEmailSnap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normEmail)));
+      const orgByEmailSnap = await withTimeout(
+        getDocs(query(collection(db, 'organization_members'), where('email', '==', normEmail))),
+        12000, 'buscar membro por email'
+      );
       const exactInvite = orgByEmailSnap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .find(m => m.organizationId && (!m.userId || m.userId === user.uid));
@@ -1080,11 +1117,14 @@ async function showApp(user) {
     // role e permissions SEMPRE vêm do organization_members para evitar dessincronização
     if (!memberData && userData?.organizationId) {
       // Tenta carregar o organization_members pela organizationId do usuario
-      const orgMemberByOrgSnap = await getDocs(
-        query(collection(db, 'organization_members'),
-          where('organizationId', '==', userData.organizationId),
-          where('email', '==', normEmail)
-        )
+      const orgMemberByOrgSnap = await withTimeout(
+        getDocs(
+          query(collection(db, 'organization_members'),
+            where('organizationId', '==', userData.organizationId),
+            where('email', '==', normEmail)
+          )
+        ),
+        12000, 'buscar membro por orgId'
       );
       if (!orgMemberByOrgSnap.empty) {
         const d = orgMemberByOrgSnap.docs[0];
@@ -1104,7 +1144,10 @@ async function showApp(user) {
 
     // Passo 4: fallback para dono da organização (ownerUid) — só para quem criou a org
     if (!memberData) {
-      const ownedOrgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
+      const ownedOrgSnap = await withTimeout(
+        getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid))),
+        12000, 'buscar organização por ownerUid'
+      );
       if (!ownedOrgSnap.empty) {
         const orgDocSnap = ownedOrgSnap.docs[0];
         const orgData = orgDocSnap.data();
@@ -1154,11 +1197,19 @@ async function showApp(user) {
     }
 
   } catch (err) {
+    hideLoadingOverlay();
     console.warn('[estoque-me] Erro ao carregar perfil do usuário:', err);
+    // Timeout: mensagem específica para rede lenta
+    const isTimeout = err.message?.includes('[timeout]');
     await signOut(auth);
     showLogin();
-    setAuthError('login-error', 'Este usuário não está vinculado a uma organização. Crie uma organização ou entre por convite.');
+    setAuthError('login-error', isTimeout
+      ? 'Conexão lenta ou instável. Verifique sua internet e tente novamente.'
+      : 'Este usuário não está vinculado a uma organização. Crie uma organização ou entre por convite.'
+    );
     return;
+  } finally {
+    isShowingApp = false;
   }
 
   document.getElementById('login-screen').style.display = 'none';
@@ -1175,7 +1226,9 @@ async function showApp(user) {
   document.getElementById('user-name-display').textContent = name;
   document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
 
+  showLoadingOverlay('Carregando dados do estoque…');
   await loadAllData();
+  hideLoadingOverlay();
   aplicarPermissoes();
   navigate(startPage);
 }
@@ -1323,7 +1376,7 @@ async function loadAllData() {
 
 async function loadItems() {
   try {
-    const snap = await getDocs(orgCol('items'));
+    const snap = await withTimeout(getDocs(orgCol('items')), 15000, 'carregar itens');
     const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     items = mergeDuplicateItemsForDisplay(rawItems);
@@ -1336,7 +1389,7 @@ async function loadItems() {
 
 async function loadAssets() {
   try {
-    const snap = await getDocs(orgCol('assets'));
+    const snap = await withTimeout(getDocs(orgCol('assets')), 15000, 'carregar patrimônio');
     assets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     assets.sort((a, b) => String(a.code || a.name || '').localeCompare(String(b.code || b.name || '')));
   } catch (err) {
@@ -1484,7 +1537,7 @@ function normalizeLoadedItemReferences() {
 
 async function loadMovements() {
   try {
-    const snap = await getDocs(orgCol('movements'));
+    const snap = await withTimeout(getDocs(orgCol('movements')), 15000, 'carregar movimentações');
     movements = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     movements.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   } catch (err) {
@@ -1495,7 +1548,7 @@ async function loadMovements() {
 
 async function loadEvents() {
   try {
-    const snap = await getDocs(orgCol('events'));
+    const snap = await withTimeout(getDocs(orgCol('events')), 15000, 'carregar eventos');
     events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     events.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   } catch (err) {

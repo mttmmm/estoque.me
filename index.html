@@ -93,7 +93,15 @@
 <body>
 
   <!-- ===================== LANDING PAGE ===================== -->
-  <div id="login-screen" class="lp-root">
+  <!-- Loading overlay — exibido durante showApp() enquanto queries Firestore rodam -->
+<div id="app-loading-overlay" aria-live="polite" aria-label="Carregando" style="display:none;">
+  <div class="app-loading-box">
+    <div class="app-loading-spinner"></div>
+    <p id="app-loading-msg">Carregando seus dados…</p>
+  </div>
+</div>
+
+<div id="login-screen" class="lp-root">
 
     <!-- ── Navbar ──────────────────────────────────────────── -->
     <nav class="lp-nav" id="lp-nav">
