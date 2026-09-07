@@ -7,7 +7,8 @@
     "start": "npx serve . --cors -p 3000"
   },
   "devDependencies": {
-    "serve": "^14.2.0"
+    "serve": "^14.2.0",
+    "xlsx": "^0.18.5"
   },
   "dependencies": {
     "ogl": "^1.0.11"

@@ -290,6 +290,11 @@ let currentTheme = localStorage.getItem('estoque-me-theme') || (window.matchMedi
 
 function applyTheme(theme) {
   currentTheme = theme;
+
+  // Bloqueia transições CSS durante a troca para evitar burst de recalc (INP)
+  document.body.classList.add('theme-switching');
+  document.documentElement.classList.add('theme-switching');
+
   document.documentElement.setAttribute('data-theme', theme);
   document.body.setAttribute('data-theme', theme);
   if (theme === 'dark') {
@@ -301,7 +306,13 @@ function applyTheme(theme) {
   }
   localStorage.setItem('estoque-me-theme', theme);
   updateThemeIcons();
-  if (currentPage === 'charts') renderCharts();
+
+  // Remove o bloqueio no próximo frame (após pintura)
+  requestAnimationFrame(() => {
+    document.body.classList.remove('theme-switching');
+    document.documentElement.classList.remove('theme-switching');
+    if (currentPage === 'charts') renderCharts();
+  });
 }
 
 function toggleTheme() {
@@ -341,7 +352,12 @@ function showLogin() {
   const loginScreen = document.getElementById('login-screen');
   if (loginScreen) {
     loginScreen.style.display = 'block';
-    initLandingGlowCursor();
+    // Retoma o cursor existente (evita re-criar contexto WebGL)
+    if (landingGlowCursor) {
+      landingGlowCursor.resume();
+    } else {
+      initLandingGlowCursor();
+    }
   }
   const appScreen = document.getElementById('app');
   if (appScreen) appScreen.style.display = 'none';
@@ -358,6 +374,9 @@ function initLandingGlowCursor() {
   if (landingGlowCursor) return;
   const landing = document.getElementById('login-screen');
   if (!landing) return;
+
+  // Não inicializa em dispositivos que preferem menos movimento
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   landingGlowCursor = mountGlowCursor(landing, {
     color: '#6f1717',
@@ -380,10 +399,10 @@ function initLandingGlowCursor() {
   });
 }
 
+// Pausa o cursor da landing (mantém instância para reusar ao voltar)
 function destroyLandingGlowCursor() {
   if (!landingGlowCursor) return;
-  landingGlowCursor.destroy();
-  landingGlowCursor = null;
+  landingGlowCursor.pause(); // pausa em vez de destruir
 }
 
 // ── Landing Page Panel Controls (3 Menus Distintos) ─────────
@@ -1034,33 +1053,56 @@ async function showApp(user) {
     const userDoc = await getDoc(doc(db, 'usuarios', user.uid));
     const userData = userDoc.exists() ? userDoc.data() : null;
 
+    // Passo 1: busca pelo userId no organization_members (fonte de verdade para role/permissões)
     const orgByUserSnap = await getDocs(query(collection(db, 'organization_members'), where('userId', '==', user.uid)));
     if (!orgByUserSnap.empty) {
-      memberData = orgByUserSnap.docs[0].data();
-      memberDocId = orgByUserSnap.docs[0].id;
+      // Garante que o doc encontrado tem organizationId válido
+      const validDoc = orgByUserSnap.docs.find(d => d.data().organizationId);
+      if (validDoc) {
+        memberData = validDoc.data();
+        memberDocId = validDoc.id;
+      }
     }
 
+    // Passo 2: fallback por email (convite ainda não aceito)
     if (!memberData) {
       const orgByEmailSnap = await getDocs(query(collection(db, 'organization_members'), where('email', '==', normEmail)));
       const exactInvite = orgByEmailSnap.docs
         .map(d => ({ id: d.id, ...d.data() }))
-        .find(m => !m.userId || m.userId === user.uid);
+        .find(m => m.organizationId && (!m.userId || m.userId === user.uid));
       if (exactInvite) {
         memberData = exactInvite;
         memberDocId = exactInvite.id;
       }
     }
 
+    // Passo 3: fallback pelo doc usuarios (NÃO usa role/permissions do usuarios, apenas organizationId)
+    // role e permissions SEMPRE vêm do organization_members para evitar dessincronização
     if (!memberData && userData?.organizationId) {
-      memberData = {
-        role: userData.role || 'colaborador',
-        permissions: Array.isArray(userData.permissions) ? userData.permissions : [],
-        organizationId: userData.organizationId,
-        organizationCode: userData.organizationCode || '',
-        inviteCode: userData.inviteCode || userData.organizationId
-      };
+      // Tenta carregar o organization_members pela organizationId do usuario
+      const orgMemberByOrgSnap = await getDocs(
+        query(collection(db, 'organization_members'),
+          where('organizationId', '==', userData.organizationId),
+          where('email', '==', normEmail)
+        )
+      );
+      if (!orgMemberByOrgSnap.empty) {
+        const d = orgMemberByOrgSnap.docs[0];
+        memberData = d.data();
+        memberDocId = d.id;
+      } else {
+        // Último recurso: usa o doc usuarios, mas NUNCA eleva para admin por aqui
+        memberData = {
+          role: userData.role === 'admin' ? 'colaborador' : (userData.role || 'colaborador'),
+          permissions: Array.isArray(userData.permissions) ? userData.permissions : [],
+          organizationId: userData.organizationId,
+          organizationCode: userData.organizationCode || '',
+          inviteCode: userData.inviteCode || userData.organizationId
+        };
+      }
     }
 
+    // Passo 4: fallback para dono da organização (ownerUid) — só para quem criou a org
     if (!memberData) {
       const ownedOrgSnap = await getDocs(query(collection(db, 'organizations'), where('ownerUid', '==', user.uid)));
       if (!ownedOrgSnap.empty) {

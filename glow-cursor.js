@@ -254,14 +254,6 @@ export function mountGlowCursor(container, options = {}) {
   const render = now => {
     if (destroyed) return;
 
-    // Check if landing page container is visible
-    const isVisible = container.offsetParent !== null || container.style.display !== 'none';
-    if (!isVisible) {
-      // Pause updates when user has logged into the app
-      raf = requestAnimationFrame(render);
-      return;
-    }
-
     const delta = Math.min((now - lastFrameTime) / 16.667, 3);
     lastFrameTime = now;
 
@@ -308,8 +300,40 @@ export function mountGlowCursor(container, options = {}) {
     program.uniforms.uFade.value = fade;
 
     renderer.render({ scene: mesh });
+
+    // Se o fade chegou a zero e não há interação, suspende o loop por completo
+    if (fade < 0.001 && !pointerInside) {
+      raf = 0;
+      return; // não re-agenda — wakeUp() vai retomar quando necessário
+    }
+
     raf = requestAnimationFrame(render);
   };
+
+  let paused = false;
+
+  function startLoop() {
+    if (destroyed || paused || raf) return;
+    lastFrameTime = performance.now();
+    raf = requestAnimationFrame(render);
+  }
+
+  function stopLoop() {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  }
+
+  // Page Visibility API — pausa completamente quando aba está em background
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      stopLoop();
+    } else if (!paused) {
+      startLoop();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(container);
@@ -318,12 +342,21 @@ export function mountGlowCursor(container, options = {}) {
   container.addEventListener('pointerleave', onPointerLeave, { passive: true });
   window.addEventListener('resize', resize);
   resize();
-  raf = requestAnimationFrame(render);
+  startLoop();
 
   return {
+    pause: () => {
+      paused = true;
+      stopLoop();
+    },
+    resume: () => {
+      paused = false;
+      if (!document.hidden) startLoop();
+    },
     destroy: () => {
       destroyed = true;
-      cancelAnimationFrame(raf);
+      stopLoop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       container.removeEventListener('pointermove', updatePointer);
       container.removeEventListener('pointerenter', updatePointer);
