@@ -1214,6 +1214,9 @@ async function showApp(user) {
 
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
+  document.body.style.overflow = '';
+  const authModal = document.getElementById('lp-auth-overlay');
+  if (authModal) authModal.classList.remove('lp-panel-open');
 
   const isAdm = localStorage.getItem('userRole') === 'admin';
   const pageOrder = ['events', 'inventory', 'patrimonio', 'dashboard', 'financial', 'charts', 'movements', 'organization'];
@@ -1227,8 +1230,13 @@ async function showApp(user) {
   document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
 
   showLoadingOverlay('Carregando dados do estoque…');
-  await loadAllData();
-  hideLoadingOverlay();
+  try {
+    await loadAllData();
+  } catch (err) {
+    console.error('[estoque-me] Erro ao carregar dados:', err);
+  } finally {
+    hideLoadingOverlay();
+  }
   aplicarPermissoes();
   navigate(startPage);
 }
