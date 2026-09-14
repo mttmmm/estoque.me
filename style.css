@@ -2871,13 +2871,12 @@ body {
   background: rgba(30, 10, 5, 0.55);
   z-index: 500;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   padding: 24px 16px;
   backdrop-filter: blur(4px);
   animation: overlayIn 0.2s ease;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
 
 @keyframes overlayIn {
@@ -2905,7 +2904,7 @@ body {
 }
 
 .modal-lg {
-  max-width: 800px;
+  max-width: 860px;
 }
 
 @keyframes modalIn {
@@ -2921,6 +2920,7 @@ body {
 }
 
 .modal-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2956,6 +2956,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  max-height: calc(100vh - 150px);
 }
 
 .form-row {
@@ -2965,10 +2969,11 @@ body {
 }
 
 .modal-actions {
+  flex-shrink: 0;
   display: flex;
   gap: 10px;
   justify-content: flex-end;
-  padding-top: 8px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-light);
 }
 
@@ -3505,67 +3510,41 @@ body {
    TRELLO STYLE: EVENTS, TAGS, GOOGLE MAPS, ATTACHMENTS & ORG
    ============================================================ */
 
-/* --- Trello Event Cards --- */
+/* --- Event Cards --- */
 .event-card {
   position: relative;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  min-height: 250px;
+  min-height: 240px;
   background: var(--white);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   padding: 0;
   box-shadow: var(--shadow-sm);
-  transform: perspective(900px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg)) scale(var(--tilt-scale, 1));
-  transform-style: preserve-3d;
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease, border-color 0.28s ease, background 0.28s ease;
-  will-change: transform;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .event-card:hover {
-  box-shadow: 0 18px 42px rgba(44, 26, 14, 0.16);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 32px rgba(44, 26, 14, 0.14);
   border-color: var(--brown-mid);
 }
 
-.event-tilt-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 255, 255, 0.28), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 42%);
-  opacity: 0;
-  mix-blend-mode: soft-light;
-  transition: opacity 0.35s ease;
+.event-card.event-pending-card {
+  border-color: rgba(245, 158, 11, 0.6);
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.12);
 }
 
-.event-tilt-card.is-tilting::before,
-.event-tilt-card:hover::before {
-  opacity: 1;
+body.dark-theme .event-card {
+  background: #181818;
+  border-color: #2D2D2D;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
-.event-tilt-circle {
-  position: absolute;
-  left: var(--spot-x, 70%);
-  top: var(--spot-y, 60%);
-  z-index: 0;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-  transform: translate(-50%, -50%) scale(0);
-  transform-origin: center;
-  pointer-events: none;
-  mix-blend-mode: difference;
-  transition: transform 0.5s cubic-bezier(0.19, 1, 0.22, 1);
-}
-
-.event-tilt-card:hover .event-tilt-circle,
-.event-tilt-card.is-tilting .event-tilt-circle {
-  transform: translate(-50%, -50%) scale(1);
+body.dark-theme .event-card:hover {
+  border-color: var(--brown-mid);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 .trello-card-cover {
@@ -3581,123 +3560,87 @@ body {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
   box-shadow: 0 14px 28px rgba(0, 0, 0, 0.16);
-  transform: translateZ(30px) rotate(-5deg);
+  transform: rotate(-5deg);
   transition: transform 0.3s ease;
 }
 
-.event-tilt-card:hover .trello-card-cover {
-  transform: translateZ(42px) translate(-4px, -6px) rotate(-3deg);
+.event-card:hover .trello-card-cover {
+  transform: rotate(0deg) scale(1.03);
 }
 
 .event-card-body {
   position: relative;
   z-index: 3;
-  min-height: 250px;
-  padding: 18px 18px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   flex: 1;
-  transform: translateZ(24px);
+  padding: 18px;
 }
 
-/* Trello Tags / Etiquetas */
 .trello-tags-container {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+  gap: 4px;
 }
 
 .trello-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 4px;
   color: #fff;
+  padding: 2px 8px;
+  border-radius: 4px;
   letter-spacing: 0.02em;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
 }
 
-.trello-tag-remove {
-  cursor: pointer;
-  opacity: 0.8;
-  transition: opacity 0.2s;
-  font-size: 0.8rem;
-  line-height: 1;
-}
-
-.trello-tag-remove:hover {
-  opacity: 1;
-  transform: scale(1.15);
-}
-
-/* Avatar Stack for members */
 .trello-avatar-stack {
   display: flex;
   align-items: center;
-  margin-left: 6px;
 }
 
 .trello-avatar {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--brown-mid);
   color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  border: 2px solid var(--white);
-  margin-left: -8px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
-  text-transform: uppercase;
-  user-select: none;
+  border: 1.5px solid var(--white);
+  margin-left: -6px;
 }
 
 .trello-avatar:first-child {
   margin-left: 0;
 }
 
-/* Card meta row chips */
 .trello-card-chips {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 10px;
+  flex-wrap: wrap;
 }
 
 .trello-meta-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   font-size: 0.75rem;
   color: var(--text-muted);
   background: var(--cream);
-  padding: 3px 7px;
+  padding: 2px 8px;
   border-radius: 4px;
   font-weight: 600;
 }
 
-.event-tilt-card .event-card-actions {
+.event-card .event-card-actions {
   position: relative;
   z-index: 5;
-  max-width: 62%;
-}
-
-.event-tilt-card:not(:has(.trello-card-cover)) .event-card-actions {
-  max-width: none;
-}
-
-.event-tilt-card .btn {
-  transform: translateZ(34px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .event-tilt-pill .badge-open {
@@ -3714,34 +3657,6 @@ body {
 .event-tilt-pill .badge-closed {
   background: #F2F2F2;
   color: #666;
-}
-
-.event-tilt-card.event-pending-card {
-  border-color: rgba(245, 158, 11, 0.5);
-  box-shadow: 0 14px 36px rgba(245, 158, 11, 0.12);
-}
-
-body.dark-theme .event-tilt-card {
-  background: #141414;
-  border-color: #2B2B2B;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
-}
-
-body.dark-theme .event-tilt-card:hover {
-  border-color: #3A3A3A;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.46);
-}
-
-body.dark-theme .event-tilt-card::before {
-  background:
-    radial-gradient(circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 255, 255, 0.16), transparent 30%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 42%);
-  mix-blend-mode: screen;
-}
-
-body.dark-theme .event-tilt-circle {
-  background: rgba(255, 255, 255, 0.08);
-  mix-blend-mode: screen;
 }
 
 body.dark-theme .event-tilt-pill span:first-child {
@@ -4305,4 +4220,324 @@ body.dark-theme .excel-dropzone {
 
 body.dark-theme .excel-dropzone:hover {
   background: rgba(16, 124, 65, 0.2);
+}
+
+/* ── Dashboard Segmented Tabs & Subviews ──────────────────── */
+.dash-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--cream);
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-light);
+  margin-bottom: 20px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dash-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition-ui);
+}
+
+.dash-tab-btn svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0.8;
+}
+
+.dash-tab-btn:hover {
+  color: var(--brown-dark);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.dash-tab-btn.active {
+  background: var(--white);
+  color: var(--brown-dark);
+  box-shadow: var(--shadow-sm);
+  font-weight: 700;
+}
+
+body.dark-theme .dash-tabs-bar {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--border);
+}
+
+body.dark-theme .dash-tab-btn.active {
+  background: var(--brown-mid);
+  color: var(--white);
+}
+
+.dash-subtab {
+  animation: fadeIn 0.2s ease;
+}
+
+/* ── Post-Event Closing Report ────────────────────────────── */
+.event-report-card {
+  background: var(--white);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-light);
+  padding: 24px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 24px;
+}
+
+.event-report-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 20px;
+}
+
+.event-report-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  background: var(--cream);
+  padding: 16px;
+  border-radius: var(--radius-md);
+  margin-bottom: 20px;
+}
+
+.event-report-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.event-report-meta-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+}
+
+.event-report-meta-value {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--brown-dark);
+}
+
+/* ── Groq AI Assistant ───────────────────────────────────── */
+.ai-consultant-card {
+  background: linear-gradient(135deg, rgba(107,58,42,0.04) 0%, rgba(196,154,108,0.08) 100%);
+  border: 1px solid rgba(196,154,108,0.3);
+  border-radius: var(--radius-xl);
+  padding: 24px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ai-pill {
+  background: linear-gradient(135deg, #f55036 0%, #d43b22 100%);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-prompts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.ai-prompt-card {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  cursor: pointer;
+  transition: var(--transition-ui);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.ai-prompt-card:hover {
+  border-color: var(--brown-mid);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.ai-prompt-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--brown-dark);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-prompt-desc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ai-response-box {
+  background: var(--white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  margin-top: 16px;
+  min-height: 100px;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.ai-response-box h1, .ai-response-box h2, .ai-response-box h3 {
+  color: var(--brown-dark);
+  margin-top: 16px;
+  margin-bottom: 8px;
+}
+
+.ai-response-box ul, .ai-response-box ol {
+  padding-left: 20px;
+  margin-bottom: 12px;
+}
+
+.ai-response-box table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+
+.ai-response-box th, .ai-response-box td {
+  padding: 8px 12px;
+  border: 1px solid var(--border-light);
+}
+
+.ai-response-box th {
+  background: var(--cream);
+  font-weight: 700;
+}
+
+/* ── Excel Modal Tabs ────────────────────────────────────── */
+.excel-modal-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 2px solid var(--border-light);
+  margin-bottom: 12px;
+}
+
+.excel-modal-tab-btn {
+  background: none;
+  border: none;
+  padding: 8px 16px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  position: relative;
+  transition: var(--transition-ui);
+}
+
+.excel-modal-tab-btn.active {
+  color: #107c41;
+  font-weight: 700;
+}
+
+.excel-modal-tab-btn.active::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #107c41;
+}
+
+/* ── I.A. Chat Page ──────────────────────────────────────── */
+.ai-msg {
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  animation: aiMsgIn 0.2s ease;
+}
+@keyframes aiMsgIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.ai-msg p { margin: 0; }
+.ai-msg-user {
+  align-self: flex-end;
+  background: var(--brown-mid, #C49A6C);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+.ai-msg-assistant {
+  align-self: flex-start;
+  background: var(--surface-alt, rgba(255,255,255,0.05));
+  border: 1px solid var(--border-light);
+  color: var(--text);
+  border-bottom-left-radius: 4px;
+}
+.ai-msg-system {
+  align-self: center;
+  background: transparent;
+  border: 1px dashed var(--border-light);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  max-width: 90%;
+  text-align: center;
+}
+.ai-msg-loading {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 14px 18px;
+  min-width: 60px;
+}
+.ai-typing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brown-mid, #C49A6C);
+  animation: aiTyping 1.2s ease-in-out infinite;
+}
+.ai-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.ai-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes aiTyping {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40%            { opacity: 1;    transform: scale(1); }
+}
+.ai-quick-btn {
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+  font-size: 0.8rem;
+  padding: 5px 14px;
+  transition: var(--transition-ui);
+}
+.ai-quick-btn:hover {
+  background: var(--brown-mid, #C49A6C);
+  color: #fff;
+  border-color: var(--brown-mid, #C49A6C);
 }

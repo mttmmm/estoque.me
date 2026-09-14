@@ -8,7 +8,7 @@
   <meta name="description"
     content="Sistema inteligente de gestão de estoque para eventos. Controle entradas, saídas, alertas de estoque mínimo e análise financeira." />
   <link rel="icon" type="image/x-icon" href="app-react/src/app/patrimony/favicon.ico" />
-  <link rel="stylesheet" href="style.css?v=20260906-event-tilt-cards" />
+  <link rel="stylesheet" href="style.css?v=20260913-inventory-categories-v8" />
   <!-- Chart.js (deferred: não bloqueia a renderização inicial) -->
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <!-- SheetJS (Excel .xlsx parser & exporter - deferred) -->
@@ -131,7 +131,7 @@
           <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         </a>
         <a class="lp-social-link" href="https://www.linkedin.com/in/maatheusmagalhaes/" target="_blank" rel="noopener" title="LinkedIn">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v8.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
         </a>
         <button class="lp-cta-btn lp-cta-btn--glow" onclick="openAuthPanel('login')">Entrar</button>
       </div>
@@ -400,30 +400,6 @@
           </svg>
           <span>Eventos</span>
         </a>
-        <a href="#" class="nav-item" data-page="financial" id="nav-financial">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="1" x2="12" y2="23" />
-            <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
-          </svg>
-          <span>Financeiro</span>
-        </a>
-        <a href="#" class="nav-item" data-page="charts" id="nav-charts">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="20" x2="18" y2="10" />
-            <line x1="12" y1="20" x2="12" y2="4" />
-            <line x1="6" y1="20" x2="6" y2="14" />
-          </svg>
-          <span>Gráficos</span>
-        </a>
-        <a href="#" class="nav-item" data-page="movements" id="nav-movements">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="17 1 21 5 17 9" />
-            <path d="M3 11V9a4 4 0 014-4h14" />
-            <polyline points="7 23 3 19 7 15" />
-            <path d="M21 13v2a4 4 0 01-4 4H3" />
-          </svg>
-          <span>Movimentações</span>
-        </a>
         <a href="#" class="nav-item" data-page="organization" id="nav-organization">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
@@ -431,7 +407,17 @@
             <path d="M23 21v-2a4 4 0 00-3-3.87" />
             <path d="M16 3.13a4 4 0 010 7.75" />
           </svg>
-          <span>Organização</span>
+          <span id="nav-org-label">Organização</span>
+        </a>
+
+        <a href="#" class="nav-item" data-page="ai" id="nav-ai">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
+            <line x1="9.5" y1="9" x2="9.51" y2="9"/>
+            <line x1="14.5" y1="9" x2="14.51" y2="9"/>
+            <line x1="9" y1="13" x2="15" y2="13"/>
+          </svg>
+          <span>I.A.</span>
         </a>
 
         <!-- ALTERNAR TEMA DENTRO DA NAVBAR -->
@@ -485,125 +471,495 @@
         </svg>
         <span id="alert-banner-text">Atenção: itens com estoque crítico!</span>
         <button onclick="navigate('inventory')" class="alert-banner-btn">Ver Estoque</button>
-        <button onclick="document.getElementById('alert-banner').style.display='none'" class="alert-close">✕</button>
+        <button onclick="document.getElementById('alert-banner').style.display='none'" class="alert-close"></button>
       </div>
 
       <!-- ==================== DASHBOARD PAGE ==================== -->
       <div id="page-dashboard" class="page active">
         <div class="page-header">
-          <h2>Dashboard</h2>
+          <div>
+            <h2>Dashboard</h2>
+            <p style="font-size:0.875rem; color:var(--text-muted); margin-top:2px;">
+              Central estratégica de estoque, finanças, insumos e fechamento de eventos.
+            </p>
+          </div>
           <span class="page-date" id="dash-date"></span>
         </div>
 
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-icon brown">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path
-                  d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
-              </svg>
+        <!-- Segmented Tab Navigation for Dashboard -->
+        <div class="dash-tabs-bar" id="dash-tabs-bar">
+          <button type="button" class="dash-tab-btn active" data-subtab="overview" onclick="switchDashSubtab('overview', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+            Visão Geral
+          </button>
+          <button type="button" class="dash-tab-btn" data-subtab="financial" onclick="switchDashSubtab('financial', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+            Financeiro
+          </button>
+          <button type="button" class="dash-tab-btn" data-subtab="charts" onclick="switchDashSubtab('charts', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Gráficos de Insumos
+          </button>
+          <button type="button" class="dash-tab-btn" data-subtab="movements" onclick="switchDashSubtab('movements', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
+            Movimentações
+          </button>
+          <button type="button" class="dash-tab-btn" data-subtab="event-report" onclick="switchDashSubtab('event-report', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+            Relatório de Evento
+          </button>
+        </div>
+
+        <!-- 1. SUBTAB: VISÃO GERAL -->
+        <div id="dash-subtab-overview" class="dash-subtab">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon brown">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Total de Itens</span>
+                <span class="stat-value" id="stat-total-items">0</span>
+              </div>
             </div>
-            <div class="stat-info">
-              <span class="stat-label">Total de Itens</span>
-              <span class="stat-value" id="stat-total-items">0</span>
+            <div class="stat-card">
+              <div class="stat-icon red">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Alertas Críticos</span>
+                <span class="stat-value" id="stat-alerts">0</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon green">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="1" x2="12" y2="23" />
+                  <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Valor Total em Estoque</span>
+                <span class="stat-value" id="stat-total-value">R$ 0,00</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="4" width="18" height="18" rx="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Eventos este Mês</span>
+                <span class="stat-value" id="stat-events-month">0</span>
+              </div>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon red">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
+
+          <!-- Critical stock alert table -->
+          <div class="section-card" id="dash-alerts-section" style="display:none;">
+            <div class="section-header">
+              <h3>Itens com Estoque Crítico</h3>
             </div>
-            <div class="stat-info">
-              <span class="stat-label">Alertas Críticos</span>
-              <span class="stat-value" id="stat-alerts">0</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon green">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="1" x2="12" y2="23" />
-                <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Valor Total em Estoque</span>
-              <span class="stat-value" id="stat-total-value">R$ 0,00</span>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Produto</th>
+                    <th>Categoria</th>
+                    <th>Atual</th>
+                    <th>Mínimo</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-alerts-tbody"></tbody>
+              </table>
             </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-icon amber">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
+
+          <!-- Recent movements -->
+          <div class="section-card">
+            <div class="section-header">
+              <h3>Últimas Movimentações</h3>
+              <button class="btn btn-ghost btn-sm" onclick="switchDashSubtab('movements')">Ver todas</button>
             </div>
-            <div class="stat-info">
-              <span class="stat-label">Eventos este Mês</span>
-              <span class="stat-value" id="stat-events-month">0</span>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Produto</th>
+                    <th>Tipo</th>
+                    <th>Quantidade</th>
+                    <th>Observação</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-movements-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Nenhuma movimentação ainda</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Recent events -->
+          <div class="section-card">
+            <div class="section-header">
+              <h3>Eventos Recentes</h3>
+              <button class="btn btn-ghost btn-sm" onclick="navigate('events')">Ver todos</button>
+            </div>
+            <div id="dash-events-list" class="events-mini-list">
+              <p class="empty-msg">Nenhum evento cadastrado</p>
             </div>
           </div>
         </div>
 
-        <!-- Critical stock alert table -->
-        <div class="section-card" id="dash-alerts-section" style="display:none;">
-          <div class="section-header">
-            <h3>Itens com Estoque Crítico</h3>
+        <!-- 2. SUBTAB: FINANCEIRO -->
+        <div id="dash-subtab-financial" class="dash-subtab" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
+            <div class="filter-bar" style="margin:0;">
+              <label for="financial-month" style="font-weight:600; color: var(--brown-dark);">Mês de referência:</label>
+              <input type="month" id="financial-month" class="filter-select" onchange="renderFinancial()" />
+            </div>
+            <button class="btn btn-outline" onclick="exportCSV()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              Exportar CSV
+            </button>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Produto</th>
-                  <th>Categoria</th>
-                  <th>Atual</th>
-                  <th>Mínimo</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="dash-alerts-tbody"></tbody>
-            </table>
+
+          <div class="stats-grid" style="margin-bottom:20px;">
+            <div class="stat-card">
+              <div class="stat-icon green">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                  <polyline points="17 6 23 6 23 12" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Entradas no Mês</span>
+                <span class="stat-value" id="fin-entries">R$ 0,00</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon red">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+                  <polyline points="17 18 23 18 23 12" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Saídas no Mês</span>
+                <span class="stat-value" id="fin-exits">R$ 0,00</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon brown">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="1" x2="12" y2="23" />
+                  <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Gasto Total no Mês</span>
+                <span class="stat-value" id="fin-total">R$ 0,00</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Eventos Encerrados</span>
+                <span class="stat-value" id="fin-events-closed">0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Price comparison table -->
+          <div class="section-card" style="margin-bottom:20px;">
+            <div class="section-header">
+              <h3>Comparativo de Preços por Insumo</h3>
+              <span class="section-hint">Compare o preço atual de compra com a sua média histórica</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Produto</th>
+                    <th>Último Preço</th>
+                    <th>Melhor Preço</th>
+                    <th>Preço Médio</th>
+                    <th>Variação</th>
+                  </tr>
+                </thead>
+                <tbody id="price-comparison-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Nenhum dado de preço ainda</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Monthly history -->
+          <div class="section-card">
+            <div class="section-header">
+              <h3>Histórico dos Últimos 12 Meses</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mês</th>
+                    <th>Entradas</th>
+                    <th>Saídas</th>
+                    <th>Saldo</th>
+                  </tr>
+                </thead>
+                <tbody id="monthly-history-tbody">
+                  <tr>
+                    <td colspan="4" class="empty-cell">Sem histórico</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
-        <!-- Recent movements -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3>Últimas Movimentações</h3>
-            <button class="btn btn-ghost btn-sm" onclick="navigate('movements')">Ver todas</button>
+        <!-- 3. SUBTAB: GRÁFICOS DE INSUMOS -->
+        <div id="dash-subtab-charts" class="dash-subtab" style="display:none;">
+          <div class="filter-bar">
+            <label style="font-weight:600; color: var(--brown-dark);">Visualização:</label>
+            <div class="chart-type-selector" id="chart-type-selector">
+              <button class="chart-type-btn active" data-type="line" onclick="setChartType('line', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                </svg>
+                Gráfico de Linha
+              </button>
+              <button class="chart-type-btn" data-type="pie" onclick="setChartType('pie', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                  <path d="M21.21 15.89A10 10 0 118 2.83" />
+                  <path d="M22 12A10 10 0 0012 2v10z" />
+                </svg>
+                Gráfico de Pizza
+              </button>
+            </div>
+
+            <select id="chart-data-type" class="filter-select" onchange="renderCharts()">
+              <option value="stock">Quantidade em Estoque</option>
+              <option value="value">Valor em Estoque</option>
+              <option value="movements">Movimentações de Saída</option>
+              <option value="monthly">Gastos Mensais com Insumos</option>
+            </select>
+
+            <span class="badge badge-insumo" style="font-size:0.75rem; padding:4px 10px;">
+              Exclusivo para Insumos (Materiais/Equipamentos excluídos)
+            </span>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Produto</th>
-                  <th>Tipo</th>
-                  <th>Quantidade</th>
-                  <th>Observação</th>
-                </tr>
-              </thead>
-              <tbody id="dash-movements-tbody">
-                <tr>
-                  <td colspan="5" class="empty-cell">Nenhuma movimentação ainda</td>
-                </tr>
-              </tbody>
-            </table>
+
+          <div class="section-card chart-card" style="margin-bottom:20px;">
+            <div class="chart-container" style="height:360px;">
+              <canvas id="main-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="section-card chart-card-sm">
+              <h3>Top 5 Insumos — Maior Estoque</h3>
+              <div class="chart-container-sm">
+                <canvas id="top-stock-chart"></canvas>
+              </div>
+            </div>
+            <div class="section-card chart-card-sm">
+              <h3>Top 5 Insumos — Maior Valor</h3>
+              <div class="chart-container-sm">
+                <canvas id="top-value-chart"></canvas>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Recent events -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3>Eventos Recentes</h3>
-            <button class="btn btn-ghost btn-sm" onclick="navigate('events')">Ver todos</button>
+        <!-- 4. SUBTAB: MOVIMENTAÇÕES -->
+        <div id="dash-subtab-movements" class="dash-subtab" style="display:none;">
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input type="text" id="movement-search" placeholder="Buscar produto ou observação..." oninput="renderMovements()" />
+            </div>
+            <select id="movement-type-filter" onchange="renderMovements()" class="filter-select">
+              <option value="">Todos os tipos</option>
+              <option value="in">Entradas</option>
+              <option value="out">Saídas</option>
+            </select>
+            <input type="date" id="movement-date-filter" class="filter-select" onchange="renderMovements()" />
+            <button class="btn btn-primary" onclick="openMovementModal()" style="margin-left:auto;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Nova Movimentação
+            </button>
           </div>
-          <div id="dash-events-list" class="events-mini-list">
-            <p class="empty-msg">Nenhum evento cadastrado</p>
+
+          <div class="section-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Produto</th>
+                    <th>Tipo</th>
+                    <th>Quantidade</th>
+                    <th>Preço Unit.</th>
+                    <th>Total</th>
+                    <th>Evento</th>
+                    <th>Obs.</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="movements-tbody">
+                  <tr>
+                    <td colspan="9" class="empty-cell">Nenhuma movimentação registrada</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. SUBTAB: RELATÓRIO DE EVENTO (FECHAMENTO DETALHADO) -->
+        <div id="dash-subtab-event-report" class="dash-subtab" style="display:none;">
+          <div class="event-report-card">
+            <div class="event-report-header">
+              <div>
+                <h3 style="margin:0 0 4px 0; color:var(--brown-dark); font-size:1.2rem;">Relatório de Fechamento & Gastos por Evento</h3>
+                <span style="font-size:0.85rem; color:var(--text-muted);">
+                  Selecione o evento para visualizar a auditoria completa de insumos levados, retornos, consumo real e custos calculados.
+                </span>
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <select id="dash-report-event-select" class="filter-select" style="min-width:240px; font-weight:700;" onchange="renderDashEventReport(this.value)">
+                  <option value="">Selecione um evento...</option>
+                </select>
+                <button class="btn btn-outline btn-sm" onclick="exportCurrentEventReportExcel()" title="Exportar este evento no formato oficial Excel">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                  Exportar Excel
+                </button>
+                <button class="btn btn-primary btn-sm" onclick="sendCurrentReportToGroq()" title="Gerar análise automática do evento">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  Gerar Análise
+                </button>
+              </div>
+            </div>
+
+            <div id="dash-event-report-container">
+              <div class="empty-msg" style="padding:40px 20px; text-align:center;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="var(--border)" stroke-width="1.5" width="48" height="48" style="margin-bottom:12px;"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <p style="font-weight:600; color:var(--text-muted); margin:0;">Selecione um evento no menu acima para carregar o relatório de fechamento.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. SUBTAB: ASSISTENTE IA (GROQ) -->
+        <div id="dash-subtab-ai" class="dash-subtab" style="display:none;">
+          <div class="ai-consultant-card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                  <span class="ai-pill">Groq LLaMA 3.3</span>
+                  <h3 style="margin:0; font-size:1.25rem; color:var(--brown-dark);">Análise Automática de Dados</h3>
+                </div>
+                <p style="margin:0; font-size:0.875rem; color:var(--text-muted);">
+                  Geração gratuita e instantânea de relatórios executivos de ganhos, gastos, rentabilidade e planejamento de compras para eventos.
+                </p>
+              </div>
+
+              <!-- Config chave Groq -->
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="password" id="groq-api-key" placeholder="Insira sua Chave Groq API" class="filter-select" style="font-size:0.82rem; min-width:220px;" />
+                <button type="button" class="btn btn-outline btn-sm" onclick="saveGroqApiKey()">Salvar Chave</button>
+                <a href="https://console.groq.com/keys" target="_blank" class="btn btn-ghost btn-sm" style="font-size:0.8rem; color:var(--brown-mid);" title="Obter chave gratuita na Groq">
+                  Obter Chave Grátis ↗
+                </a>
+              </div>
+            </div>
+
+            <div class="ai-prompts-grid">
+              <div class="ai-prompt-card" onclick="triggerGroqPrompt('profitability')">
+                <div class="ai-prompt-title">Análise de Lucro e Gastos</div>
+                <div class="ai-prompt-desc">
+                  Calcula o custo total consumido no evento selecionado, custo por convidado e margem operacional.
+                </div>
+              </div>
+
+              <div class="ai-prompt-card" onclick="triggerGroqPrompt('shopping_list')">
+                <div class="ai-prompt-title">Lista de Compras</div>
+                <div class="ai-prompt-desc">
+                  Compara o consumo recente com o estoque atual e alerta exatamente o que comprar para não faltar.
+                </div>
+              </div>
+
+              <div class="ai-prompt-card" onclick="triggerGroqPrompt('waste_detection')">
+                <div class="ai-prompt-title">Diagnóstico de Desperdício</div>
+                <div class="ai-prompt-desc">
+                  Analisa a taxa de sobra vs consumo de descartáveis, cafés e laticínios, recomendando ajustes de saída.
+                </div>
+              </div>
+
+              <div class="ai-prompt-card" onclick="triggerGroqPrompt('executive_report')">
+                <div class="ai-prompt-title">Relatório Executivo</div>
+                <div class="ai-prompt-desc">
+                  Gera um resumo profissional pronto para enviar ao cliente contratante do evento.
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Prompt Input -->
+            <div style="margin-top:16px;">
+              <div style="display:flex; gap:10px;">
+                <input type="text" id="groq-custom-prompt" class="filter-select" style="flex:1; padding:10px 14px;" placeholder="Ou faça uma pergunta personalizada sobre seus insumos e custos (ex: 'Qual o custo médio de café por convidado?')" />
+                <button class="btn btn-primary" id="groq-submit-btn" onclick="triggerGroqCustomPrompt()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  Analisar
+                </button>
+              </div>
+            </div>
+
+            <!-- Response Container -->
+            <div id="groq-response-container" style="display:none; margin-top:20px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <strong style="font-size:0.95rem; color:var(--brown-dark);">Resultado da Análise:</strong>
+                <button class="btn btn-ghost btn-sm" onclick="copyGroqResponse()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copiar Texto
+                </button>
+              </div>
+              <div class="ai-response-box" id="groq-ai-response">
+                <!-- Resposta formatada -->
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -612,13 +968,24 @@
       <div id="page-inventory" class="page">
         <div class="page-header">
           <h2>Estoque Geral</h2>
-          <button class="btn btn-primary" onclick="openItemModal()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Novo Item
-          </button>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <button class="btn btn-secondary" onclick="openImportInventoryModal()" title="Importar planilha de insumos e fatores de correção (.xlsx)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="12" y1="18" x2="12" y2="12"/>
+                <line x1="9" y1="15" x2="15" y2="15"/>
+              </svg>
+              Importar Insumos (Excel)
+            </button>
+            <button class="btn btn-primary" onclick="openItemModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Novo Item
+            </button>
+          </div>
         </div>
 
         <!-- Filters -->
@@ -891,270 +1258,6 @@
         </div>
       </div>
 
-      <!-- ==================== FINANCIAL PAGE ==================== -->
-      <div id="page-financial" class="page">
-        <div class="page-header">
-          <h2>Financeiro</h2>
-          <button class="btn btn-outline" onclick="exportCSV()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Exportar CSV
-          </button>
-        </div>
-
-        <!-- Month selector -->
-        <div class="filter-bar">
-          <label for="financial-month" style="font-weight:600; color: var(--brown-dark);">Mês de referência:</label>
-          <input type="month" id="financial-month" class="filter-select" onchange="renderFinancial()" />
-        </div>
-
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-icon green">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-                <polyline points="17 6 23 6 23 12" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Entradas no Mês</span>
-              <span class="stat-value" id="fin-entries">R$ 0,00</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon red">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
-                <polyline points="17 18 23 18 23 12" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Saídas no Mês</span>
-              <span class="stat-value" id="fin-exits">R$ 0,00</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon brown">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="1" x2="12" y2="23" />
-                <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Gasto Total no Mês</span>
-              <span class="stat-value" id="fin-total">R$ 0,00</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon amber">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Eventos Encerrados</span>
-              <span class="stat-value" id="fin-events-closed">0</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Price comparison table -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3>Comparativo de Preços por Produto</h3>
-            <span class="section-hint">Compare o preço atual de mercado com a sua média histórica</span>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Produto</th>
-                  <th>Último Preço</th>
-                  <th>Melhor Preço</th>
-                  <th>Preço Médio</th>
-                  <th>Variação</th>
-                </tr>
-              </thead>
-              <tbody id="price-comparison-tbody">
-                <tr>
-                  <td colspan="5" class="empty-cell">Nenhum dado de preço ainda</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Monthly history -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3>Histórico dos Últimos 12 Meses</h3>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Mês</th>
-                  <th>Entradas</th>
-                  <th>Saídas</th>
-                  <th>Saldo</th>
-                </tr>
-              </thead>
-              <tbody id="monthly-history-tbody">
-                <tr>
-                  <td colspan="4" class="empty-cell">Sem histórico</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- ==================== CHARTS PAGE ==================== -->
-      <div id="page-charts" class="page">
-        <div class="page-header">
-          <h2>Gráficos</h2>
-        </div>
-
-        <div class="filter-bar">
-          <label style="font-weight:600; color: var(--brown-dark);">Tipo de Gráfico:</label>
-          <div class="chart-type-selector" id="chart-type-selector">
-            <button class="chart-type-btn active" data-type="bar" onclick="setChartType('bar', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <line x1="18" y1="20" x2="18" y2="10" />
-                <line x1="12" y1="20" x2="12" y2="4" />
-                <line x1="6" y1="20" x2="6" y2="14" />
-              </svg>
-              Barras
-            </button>
-            <button class="chart-type-btn" data-type="line" onclick="setChartType('line', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-              </svg>
-              Linha
-            </button>
-            <button class="chart-type-btn" data-type="pie" onclick="setChartType('pie', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <path d="M21.21 15.89A10 10 0 118 2.83" />
-                <path d="M22 12A10 10 0 0012 2v10z" />
-              </svg>
-              Pizza
-            </button>
-            <button class="chart-type-btn" data-type="doughnut" onclick="setChartType('doughnut', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <circle cx="12" cy="12" r="10" />
-                <circle cx="12" cy="12" r="4" />
-              </svg>
-              Rosca
-            </button>
-            <button class="chart-type-btn" data-type="radar" onclick="setChartType('radar', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <polygon points="12 2 22 20 2 20" />
-              </svg>
-              Radar
-            </button>
-            <button class="chart-type-btn" data-type="scatter" onclick="setChartType('scatter', this)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-                <circle cx="7" cy="17" r="2" />
-                <circle cx="17" cy="7" r="2" />
-                <circle cx="12" cy="12" r="2" />
-              </svg>
-              Bolinha
-            </button>
-          </div>
-
-          <select id="chart-data-type" class="filter-select" onchange="renderCharts()">
-            <option value="stock">Quantidade em Estoque</option>
-            <option value="value">Valor em Estoque</option>
-            <option value="movements">Movimentações</option>
-            <option value="monthly">Gastos Mensais</option>
-          </select>
-
-          <select id="chart-category-filter" class="filter-select" onchange="renderCharts()">
-            <option value="">Todas as categorias</option>
-          </select>
-        </div>
-
-        <div class="section-card chart-card">
-          <div class="chart-container">
-            <canvas id="main-chart"></canvas>
-          </div>
-        </div>
-
-        <div class="charts-grid">
-          <div class="section-card chart-card-sm">
-            <h3>Top 5 — Maior Estoque</h3>
-            <div class="chart-container-sm">
-              <canvas id="top-stock-chart"></canvas>
-            </div>
-          </div>
-          <div class="section-card chart-card-sm">
-            <h3>Top 5 — Maior Valor</h3>
-            <div class="chart-container-sm">
-              <canvas id="top-value-chart"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ==================== MOVEMENTS PAGE ==================== -->
-      <div id="page-movements" class="page">
-        <div class="page-header">
-          <h2>Movimentações</h2>
-          <button class="btn btn-primary" onclick="openMovementModal()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Nova Movimentação
-          </button>
-        </div>
-
-        <div class="filter-bar">
-          <div class="search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input type="text" id="movement-search" placeholder="Buscar..." oninput="renderMovements()" />
-          </div>
-          <select id="movement-type-filter" onchange="renderMovements()" class="filter-select">
-            <option value="">Todos os tipos</option>
-            <option value="in">Entradas</option>
-            <option value="out">Saídas</option>
-          </select>
-          <input type="date" id="movement-date-filter" class="filter-select" onchange="renderMovements()" />
-        </div>
-
-        <div class="section-card">
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Produto</th>
-                  <th>Tipo</th>
-                  <th>Quantidade</th>
-                  <th>Preço Unit.</th>
-                  <th>Total</th>
-                  <th>Evento</th>
-                  <th>Obs.</th>
-                  <th>Ações</th>
-                </tr>
-              </thead>
-              <tbody id="movements-tbody">
-                <tr>
-                  <td colspan="9" class="empty-cell">Nenhuma movimentação registrada</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
       <!-- ==================== ORGANIZATION PAGE ==================== -->
       <div id="page-organization" class="page">
         <div class="page-header">
@@ -1179,6 +1282,28 @@
               </svg>
               Convidar Membro
             </button>
+          </div>
+        </div>
+
+        <!-- Nome / Identidade da Organização -->
+        <div class="section-card" style="margin-bottom:20px; border-left: 4px solid var(--brown-dark);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
+            <div style="flex:1; min-width:240px;">
+              <h3 style="margin:0 0 4px 0; font-size:1.05rem; display:flex; align-items:center; gap:8px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+                Nome da Organização no Menu
+              </h3>
+              <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">
+                Defina o nome da sua empresa para aparecer no menu lateral (ex: <strong>Kafé Itinerante</strong>) em vez de "Organização".
+              </p>
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex:1; min-width:280px; max-width:420px;">
+              <input type="text" id="org-display-name-input" class="filter-select" style="flex:1; padding:8px 12px; font-weight:600;" placeholder="Ex: Kafé Itinerante" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="saveOrganizationDisplayName()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                Salvar
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1275,6 +1400,49 @@
         </div>
       </div>
 
+      <!-- ==================== AI PAGE ==================== -->
+      <div id="page-ai" class="page">
+        <div class="page-header">
+          <h2>I.A. &mdash; Assistente de Estoque</h2>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <input type="password" id="ai-api-key-input" placeholder="Chave OpenAI (sk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
+            <button class="btn btn-outline btn-sm" onclick="saveAiApiKey()">Salvar Chave</button>
+          </div>
+        </div>
+
+        <div class="section-card" style="display:flex; flex-direction:column; height:calc(100vh - 200px); min-height:500px;">
+          <!-- Chat messages area -->
+          <div id="ai-chat-messages" style="flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px;">
+            <div class="ai-msg ai-msg-system">
+              <p>Olá! Sou seu assistente de estoque. Posso ajudar com análises de rentabilidade, lista de compras, diagnóstico de desperdício e relatórios de eventos. Como posso ajudar?</p>
+            </div>
+          </div>
+
+          <!-- Quick prompts -->
+          <div id="ai-quick-prompts" style="padding:0 20px 12px; display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border-light);">
+            <button class="btn btn-ghost btn-sm ai-quick-btn" onclick="sendAiQuickPrompt('profitability')">Rentabilidade do evento</button>
+            <button class="btn btn-ghost btn-sm ai-quick-btn" onclick="sendAiQuickPrompt('shopping_list')">Lista de compras</button>
+            <button class="btn btn-ghost btn-sm ai-quick-btn" onclick="sendAiQuickPrompt('waste_detection')">Diagnóstico de desperdício</button>
+            <button class="btn btn-ghost btn-sm ai-quick-btn" onclick="sendAiQuickPrompt('executive_report')">Relatório executivo</button>
+            <select id="ai-event-select" class="filter-select" style="font-size:0.82rem; padding:4px 10px; margin-left:auto;">
+              <option value="">Evento para contexto (opcional)</option>
+            </select>
+          </div>
+
+          <!-- Input area -->
+          <div style="padding:12px 20px; border-top:1px solid var(--border-light); display:flex; gap:10px; align-items:flex-end;">
+            <textarea id="ai-chat-input" placeholder="Pergunte sobre seus insumos, custos, eventos..." rows="2"
+              style="flex:1; resize:none; padding:10px 14px; font-size:0.9rem; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--surface); color:var(--text); font-family:inherit; line-height:1.5;"
+              onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendAiMessage();}"
+            ></textarea>
+            <button class="btn btn-primary" id="ai-send-btn" onclick="sendAiMessage()" style="padding:10px 20px; align-self:flex-end;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Enviar
+            </button>
+          </div>
+        </div>
+      </div>
+
     </main>
   </div>
 
@@ -1285,7 +1453,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3 id="asset-modal-title">Novo Ativo de Patrimônio</h3>
-        <button class="modal-close" onclick="closeModal('asset-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('asset-modal')"></button>
       </div>
       <form id="asset-form" class="modal-form" onsubmit="saveAsset(event)">
         <input type="hidden" id="asset-id" />
@@ -1333,7 +1501,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3>Atribuir Ativo a Evento</h3>
-        <button class="modal-close" onclick="closeModal('asset-assign-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('asset-assign-modal')"></button>
       </div>
       <form id="asset-assign-form" class="modal-form" onsubmit="confirmAssetAssignment(event)">
         <input type="hidden" id="assign-asset-id" />
@@ -1363,7 +1531,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3 id="item-modal-title">Novo Item</h3>
-        <button class="modal-close" onclick="closeModal('item-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('item-modal')"></button>
       </div>
       <form id="item-form" class="modal-form" onsubmit="saveItem(event)">
         <input type="hidden" id="item-id" />
@@ -1443,14 +1611,14 @@
   <div class="modal-overlay" id="event-modal" style="display:none;">
     <div class="modal modal-lg trello-modal-card">
       <div id="event-modal-cover-preview" class="trello-modal-cover" style="display:none;">
-        <button type="button" class="trello-cover-remove-btn" onclick="removeEventCover()" title="Remover capa">✕ Remover Capa</button>
+        <button type="button" class="trello-cover-remove-btn" onclick="removeEventCover()" title="Remover capa"> Remover Capa</button>
       </div>
       <div class="modal-header" style="position:relative;">
         <div>
           <h3 id="event-modal-title">Novo Evento</h3>
           <span style="font-size:0.8rem; color:var(--text-muted);">Na lista de <strong>Eventos da Organização</strong></span>
         </div>
-        <button class="modal-close" onclick="closeModal('event-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('event-modal')"></button>
       </div>
       <form id="event-form" class="modal-form" onsubmit="saveEvent(event)">
         <input type="hidden" id="event-id" />
@@ -1490,7 +1658,7 @@
               <div id="trello-tag-picker" class="trello-popover" style="display:none;">
                 <div class="trello-popover-header">
                   <span>Etiquetas</span>
-                  <button type="button" class="trello-popover-close" onclick="closeTagPickerPopover()">✕</button>
+                  <button type="button" class="trello-popover-close" onclick="closeTagPickerPopover()"></button>
                 </div>
                 <div class="trello-popover-body">
                   <div class="trello-color-grid">
@@ -1512,11 +1680,11 @@
                   <div style="margin-top:10px; border-top:1px solid var(--border-light); padding-top:8px;">
                     <span style="font-size:0.75rem; font-weight:700; color:var(--text-muted);">Sugestões Rápidas:</span>
                     <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
-                      <span class="trello-quick-tag" onclick="quickAddTag('VIP', '#eab308')">🏆 VIP</span>
-                      <span class="trello-quick-tag" onclick="quickAddTag('Corporativo', '#3b82f6')">🏢 Corporativo</span>
-                      <span class="trello-quick-tag" onclick="quickAddTag('Casamento', '#ec4899')">🥂 Casamento</span>
-                      <span class="trello-quick-tag" onclick="quickAddTag('Urgente', '#ef4444')">🚨 Urgente</span>
-                      <span class="trello-quick-tag" onclick="quickAddTag('Coffee Break', '#22c55e')">🍵 Coffee</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('VIP', '#eab308')">VIP</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Corporativo', '#3b82f6')">Corporativo</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Casamento', '#ec4899')">Casamento</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Urgente', '#ef4444')">Urgente</span>
+                      <span class="trello-quick-tag" onclick="quickAddTag('Coffee Break', '#22c55e')">Coffee</span>
                     </div>
                   </div>
                 </div>
@@ -1540,7 +1708,7 @@
               <div id="trello-member-picker" class="trello-popover" style="display:none;">
                 <div class="trello-popover-header">
                   <span>Membros da Organização</span>
-                  <button type="button" class="trello-popover-close" onclick="closeMemberPickerPopover()">✕</button>
+                  <button type="button" class="trello-popover-close" onclick="closeMemberPickerPopover()"></button>
                 </div>
                 <div class="trello-popover-body" id="trello-member-picker-list">
                   <!-- list of org members with checkboxes -->
@@ -1642,7 +1810,7 @@
             <span style="font-size:0.8rem; color:var(--text-muted);">Puxa eventos, lista de materiais, fatores de correção e quantidades automaticamente</span>
           </div>
         </div>
-        <button class="modal-close" onclick="closeModal('import-excel-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('import-excel-modal')"></button>
       </div>
 
       <div class="modal-form" style="padding-top:8px;">
@@ -1660,7 +1828,7 @@
           <div class="excel-dropzone-text">
             <strong style="font-size:1rem; color:var(--brown-dark);">Clique para selecionar ou arraste o arquivo Excel (.xlsx)</strong>
             <p style="margin:4px 0 0 0; color:var(--text-muted); font-size:0.85rem;">
-              Compatível com sua planilha de materiais e fatores (ex: <em>AJUSTE MATHEUS.xlsx</em>) ou ordens de evento
+              Compatível com sua planilha padrão de eventos (ex: <em>EVENTO ESCOLA SÃO JOSÉ - SOBRADINHO.xlsx</em>) ou ordens de evento
             </p>
           </div>
           <div id="excel-file-badge" class="excel-file-badge" style="display:none;"></div>
@@ -1671,14 +1839,14 @@
           <div class="form-row">
             <div class="form-group" style="flex:2;">
               <label for="import-event-name">Nome do Evento *</label>
-              <input type="text" id="import-event-name" required placeholder="Ex: Evento Corporativo Especial" />
+              <input type="text" id="import-event-name" required placeholder="Ex: Escola São José" />
             </div>
             <div class="form-group">
               <label for="import-event-date">Data do Evento *</label>
               <input type="date" id="import-event-date" required />
             </div>
             <div class="form-group">
-              <label for="import-event-responsible">Responsável *</label>
+              <label for="import-event-responsible">Responsável / Barista *</label>
               <input type="text" id="import-event-responsible" placeholder="Nome do responsável" />
             </div>
           </div>
@@ -1686,55 +1854,86 @@
           <div class="form-row">
             <div class="form-group" style="flex:2;">
               <label for="import-event-location">Local / Endereço</label>
-              <input type="text" id="import-event-location" placeholder="Ex: Av. Paulista, 1000 - São Paulo" />
+              <input type="text" id="import-event-location" placeholder="Ex: Sobradinho - DF" />
             </div>
             <div class="form-group">
-              <label for="import-event-station">Estação / Ponto</label>
-              <input type="text" id="import-event-station" placeholder="Ex: Ponto de Café 01" />
+              <label for="import-event-station">Estação / Cardápio</label>
+              <input type="text" id="import-event-station" placeholder="Ex: Clássico com chás quente e gelado" />
+            </div>
+            <div class="form-group">
+              <label for="import-event-guests">Nº Convidados / Doses</label>
+              <input type="text" id="import-event-guests" placeholder="Ex: 150 convidados (200 doses)" />
             </div>
           </div>
 
-          <!-- Preview of parsed items -->
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-            <h4 style="margin:0; display:flex; align-items:center; gap:8px;">
-              <span>Materiais Identificados na Planilha</span>
-              <span class="badge" id="excel-parsed-count" style="background:var(--cream-dark); color:var(--brown-dark);">0 itens</span>
-            </h4>
-            <div style="font-size:0.8rem; color:var(--text-muted);">
-              Você pode desmarcar itens ou ajustar as quantidades a serem levadas
+          <div class="form-group" style="margin-bottom:12px;">
+            <label for="import-event-notes">Observações do Evento</label>
+            <input type="text" id="import-event-notes" placeholder="Ex: Adesivo pelota bike..." />
+          </div>
+
+          <!-- Dual Tabs for Items: Insumos and Equipamentos -->
+          <div class="excel-modal-tabs">
+            <button type="button" class="excel-modal-tab-btn active" id="excel-tab-insumos-btn" onclick="switchExcelModalTab('insumos')">
+              Insumos <span class="badge" id="excel-insumos-count" style="background:var(--cream-dark); color:var(--brown-dark); margin-left:4px;">0</span>
+            </button>
+            <button type="button" class="excel-modal-tab-btn" id="excel-tab-equip-btn" onclick="switchExcelModalTab('equip')">
+              Equipamentos & Materiais <span class="badge" id="excel-equip-count" style="background:var(--cream-dark); color:var(--brown-dark); margin-left:4px;">0</span>
+            </button>
+          </div>
+
+          <!-- Tab Content: Insumos -->
+          <div id="excel-modal-tab-insumos">
+            <div class="table-wrap" style="max-height:260px; overflow-y:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm);">
+              <table class="data-table" id="excel-preview-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px; text-align:center;"><input type="checkbox" id="excel-preview-select-all" checked onchange="toggleExcelPreviewSelectAll(this.checked)" /></th>
+                    <th>Insumo</th>
+                    <th>Unidade</th>
+                    <th>Preço Compra</th>
+                    <th>Fator Correção</th>
+                    <th>R$ Unitário</th>
+                    <th style="width:110px;">Qtd. Levada</th>
+                    <th style="width:100px;">Qtd. Voltou</th>
+                    <th style="text-align:right;">Custo Est.</th>
+                  </tr>
+                </thead>
+                <tbody id="excel-preview-tbody">
+                  <!-- dinamicamente populado -->
+                </tbody>
+                <tfoot>
+                  <tr style="background:var(--cream); font-weight:700;">
+                    <td colspan="8" style="text-align:right; padding:10px;">Custo Total Estimado de Insumos:</td>
+                    <td style="text-align:right; padding:10px; color:var(--brown-dark);" id="excel-preview-total-cost">R$ 0,00</td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           </div>
 
-          <div class="table-wrap" style="max-height:320px; overflow-y:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm);">
-            <table class="data-table" id="excel-preview-table">
-              <thead>
-                <tr>
-                  <th style="width:36px; text-align:center;"><input type="checkbox" id="excel-preview-select-all" checked onchange="toggleExcelPreviewSelectAll(this.checked)" /></th>
-                  <th>Material / Item</th>
-                  <th>Unidade</th>
-                  <th>Preço Compra (R$)</th>
-                  <th>Fator Correção</th>
-                  <th>R$ Unitário</th>
-                  <th style="width:130px;">Qtd. Levada</th>
-                  <th style="text-align:right;">Custo Est.</th>
-                </tr>
-              </thead>
-              <tbody id="excel-preview-tbody">
-                <!-- dinamicamente populado -->
-              </tbody>
-              <tfoot>
-                <tr style="background:var(--cream); font-weight:700;">
-                  <td colspan="7" style="text-align:right; padding:10px;">Total Estimado dos Itens Selecionados:</td>
-                  <td style="text-align:right; padding:10px; color:var(--brown-dark);" id="excel-preview-total-cost">R$ 0,00</td>
-                </tr>
-              </tfoot>
-            </table>
+          <!-- Tab Content: Equipamentos -->
+          <div id="excel-modal-tab-equip" style="display:none;">
+            <div class="table-wrap" style="max-height:260px; overflow-y:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm);">
+              <table class="data-table" id="excel-equip-preview-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px; text-align:center;"><input type="checkbox" id="excel-equip-select-all" checked onchange="toggleExcelEquipSelectAll(this.checked)" /></th>
+                    <th>Equipamento / Material</th>
+                    <th>Categoria</th>
+                    <th style="width:130px;">Quantidade</th>
+                  </tr>
+                </thead>
+                <tbody id="excel-equip-preview-tbody">
+                  <!-- dinamicamente populado -->
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div style="margin-top:12px; display:flex; gap:12px; align-items:center;">
             <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer; user-select:none;">
               <input type="checkbox" id="excel-sync-inventory" checked />
-              <span>Sincronizar itens com o Catálogo do Estoque (cadastrar automaticamente se ainda não existirem)</span>
+              <span>Sincronizar com o Estoque (Equipamentos vão para 'Equipamentos' e Insumos para 'Insumos')</span>
             </label>
           </div>
         </div>
@@ -1750,12 +1949,105 @@
     </div>
   </div>
 
+  <!-- Import Inventory Excel Modal -->
+  <div class="modal-overlay" id="import-inventory-modal" style="display:none;">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="background:#107c41; color:#fff; width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1.1rem; box-shadow:0 2px 8px rgba(16,124,65,0.25);">
+            X
+          </div>
+          <div>
+            <h3 style="margin:0;">Importar Insumos e Fatores de Correção (.xlsx, .xls)</h3>
+            <span style="font-size:0.8rem; color:var(--text-muted);">Cadastre ou atualize seus insumos com preço de compra e custo unitário calculados automaticamente</span>
+          </div>
+        </div>
+        <button class="modal-close" onclick="closeImportInventoryModal()"></button>
+      </div>
+
+      <div class="modal-form" style="padding-top:8px;">
+        <!-- Dropzone / File Picker -->
+        <div class="excel-dropzone" id="inventory-excel-dropzone" onclick="document.getElementById('inventory-excel-file-input').click()">
+          <input type="file" id="inventory-excel-file-input" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleInventoryExcelFileSelect(event)" />
+          <div class="excel-dropzone-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#107c41" stroke-width="2" width="42" height="42">
+              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <line x1="9" y1="15" x2="15" y2="15"/>
+            </svg>
+          </div>
+          <div class="excel-dropzone-text">
+            <strong style="font-size:1rem; color:var(--brown-dark);">Clique para selecionar ou arraste o arquivo Excel (.xlsx)</strong>
+            <p style="margin:4px 0 0 0; color:var(--text-muted); font-size:0.85rem;">
+              Compatível com sua tabela de insumos (ex: <em>AJUSTE MATHEUS.xlsx</em>) com colunas de Material, Unidade, Preço Compra e Fator de Correção
+            </p>
+          </div>
+          <div id="inventory-excel-file-badge" class="excel-file-badge" style="display:none;"></div>
+        </div>
+
+        <!-- Parsed Section -->
+        <div id="inventory-excel-parsed-section" style="display:none; margin-top:16px;">
+          <!-- Tabs / Filter by category -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+            <div class="excel-modal-tabs" style="margin:0;">
+              <button type="button" class="excel-modal-tab active" id="inv-excel-tab-all" onclick="filterInventoryPreviewByCategory('all')">
+                Todos <span class="badge" id="inv-excel-total-badge" style="margin-left:4px; font-size:0.75rem; background:var(--cream-dark); color:var(--brown-dark);">0</span>
+              </button>
+              <button type="button" class="excel-modal-tab" id="inv-excel-tab-equipamentos" onclick="filterInventoryPreviewByCategory('Equipamentos')">
+                Equipamentos <span class="badge" id="inv-excel-equip-badge" style="margin-left:4px; font-size:0.75rem; background:rgba(217,119,6,0.15); color:#d97706;">0</span>
+              </button>
+              <button type="button" class="excel-modal-tab" id="inv-excel-tab-insumos" onclick="filterInventoryPreviewByCategory('Insumos')">
+                Insumos <span class="badge" id="inv-excel-insumos-badge" style="margin-left:4px; font-size:0.75rem; background:rgba(16,185,129,0.15); color:#059669;">0</span>
+              </button>
+            </div>
+
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="badge" id="inv-excel-new-badge" style="background:rgba(34,197,94,0.15); color:#15803d; font-weight:700;">0 novos</span>
+              <span class="badge" id="inv-excel-update-badge" style="background:rgba(59,130,246,0.15); color:#1d4ed8; font-weight:700;">0 a atualizar</span>
+            </div>
+          </div>
+
+          <div class="table-wrap" style="max-height:340px; overflow-y:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm);">
+            <table class="data-table" id="inventory-excel-preview-table">
+              <thead>
+                <tr>
+                  <th style="width:36px; text-align:center;"><input type="checkbox" id="inventory-excel-select-all" checked onchange="toggleInventoryPreviewSelectAll(this.checked)" /></th>
+                  <th>Item / Material</th>
+                  <th style="width:145px;">Categoria</th>
+                  <th>Unidade</th>
+                  <th style="text-align:right;">Preço Compra</th>
+                  <th style="text-align:right;">Fator Correção</th>
+                  <th style="text-align:right;">Custo Unitário</th>
+                  <th style="text-align:center;">Status</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-excel-preview-tbody">
+                <!-- dinamicamente populado -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="inv-excel-error-msg" class="login-error" style="display:none; margin-top:14px; font-size:0.85rem; padding:10px 14px; border-radius:6px;"></div>
+
+        <div class="modal-actions" style="margin-top:16px; justify-content:space-between;">
+          <button type="button" class="btn btn-ghost" onclick="closeImportInventoryModal()">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="inventory-excel-import-btn" disabled onclick="confirmImportInventoryExcel()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
+            Confirmar e Salvar no Estoque
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Member Modal (Organização) -->
   <div class="modal-overlay" id="member-modal" style="display:none;">
     <div class="modal modal-lg">
       <div class="modal-header">
         <h3 id="member-modal-title">Convidar Membro para a Organização</h3>
-        <button class="modal-close" onclick="closeModal('member-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('member-modal')"></button>
       </div>
       <form id="member-form" class="modal-form" onsubmit="saveMember(event)">
         <input type="hidden" id="member-id" />
@@ -1916,7 +2208,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3>Nova Movimentação</h3>
-        <button class="modal-close" onclick="closeModal('movement-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('movement-modal')"></button>
       </div>
       <form id="movement-form" class="modal-form" onsubmit="saveMovement(event)">
         <div class="form-row">
@@ -1993,7 +2285,7 @@
           <h3 id="event-detail-title">Detalhes do Evento</h3>
           <span style="font-size:0.8rem; color:var(--text-muted);">Na lista de <strong>Eventos da Organização</strong></span>
         </div>
-        <button class="modal-close" onclick="closeModal('event-detail-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('event-detail-modal')"></button>
       </div>
       <div id="event-detail-content" class="modal-form"></div>
     </div>
@@ -2004,7 +2296,7 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <h3 style="display:flex; align-items:center; gap:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Baixa em Lote de Eventos</h3>
-        <button class="modal-close" onclick="closeModal('batch-close-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('batch-close-modal')"></button>
       </div>
       <div id="batch-close-content" class="modal-form"></div>
     </div>
@@ -2015,7 +2307,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3 id="price-history-title">Histórico de Preços</h3>
-        <button class="modal-close" onclick="closeModal('price-history-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('price-history-modal')"></button>
       </div>
       <div id="price-history-content" class="modal-form"></div>
     </div>
@@ -2049,7 +2341,9 @@
       });
     })();
   </script>
-  <script type="module" src="app.js?v=20260906-event-tilt-cards"></script>
+  <script>window.AI_API_KEY = window.AI_API_KEY || '';</script>
+  <script src="ai-config.js" onerror="/* ai-config.js opcional local */"></script>
+  <script type="module" src="app.js?v=20260913-ai-chat-fix-v1"></script>
 
 </body>
 

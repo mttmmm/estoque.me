@@ -28,12 +28,12 @@ import {
   where,
   onSnapshot,
   serverTimestamp,
-  Timestamp
+  Timestamp,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ── Firebase Init ──────────────────────────────────────────
 import firebaseConfig from './firebase-config.js';
-import { mountGlowCursor } from './glow-cursor.js';
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
@@ -82,6 +82,7 @@ let currentEventTags = [];
 let currentEventMembers = [];
 let currentEventAttachments = [];
 let landingGlowCursor = null;
+let isLoadingLandingGlowCursor = false;
 let isShowingApp = false; // guard para evitar execuções paralelas de showApp()
 
 // ── Loading Overlay helpers ─────────────────────────────────
@@ -279,6 +280,30 @@ function expose(name) {
       case 'confirmImportExcel':         return typeof confirmImportExcel         === 'function' ? confirmImportExcel         : undefined;
       case 'exportEventsExcel':          return typeof exportEventsExcel          === 'function' ? exportEventsExcel          : undefined;
       case 'exportSingleEventExcel':     return typeof exportSingleEventExcel     === 'function' ? exportSingleEventExcel     : undefined;
+      // Estoque: Importação de Insumos & Fatores
+      case 'openImportInventoryModal':   return typeof openImportInventoryModal   === 'function' ? openImportInventoryModal   : undefined;
+      case 'closeImportInventoryModal':  return typeof closeImportInventoryModal  === 'function' ? closeImportInventoryModal  : undefined;
+      case 'handleInventoryExcelFileSelect': return typeof handleInventoryExcelFileSelect === 'function' ? handleInventoryExcelFileSelect : undefined;
+      case 'toggleInventoryPreviewRow':  return typeof toggleInventoryPreviewRow  === 'function' ? toggleInventoryPreviewRow  : undefined;
+      case 'toggleInventoryPreviewSelectAll': return typeof toggleInventoryPreviewSelectAll === 'function' ? toggleInventoryPreviewSelectAll : undefined;
+      case 'confirmImportInventoryExcel':return typeof confirmImportInventoryExcel=== 'function' ? confirmImportInventoryExcel: undefined;
+      case 'changeInventoryPreviewCategory': return typeof changeInventoryPreviewCategory === 'function' ? changeInventoryPreviewCategory : undefined;
+      case 'filterInventoryPreviewByCategory': return typeof filterInventoryPreviewByCategory === 'function' ? filterInventoryPreviewByCategory : undefined;
+      case 'updateItemCategoryQuick':    return typeof updateItemCategoryQuick    === 'function' ? updateItemCategoryQuick    : undefined;
+      // Dashboard unificada & Abas
+      case 'switchDashSubtab':           return typeof switchDashSubtab           === 'function' ? switchDashSubtab           : undefined;
+      case 'switchExcelModalTab':        return typeof switchExcelModalTab        === 'function' ? switchExcelModalTab        : undefined;
+      case 'toggleExcelEquipPreviewRow': return typeof toggleExcelEquipPreviewRow === 'function' ? toggleExcelEquipPreviewRow : undefined;
+      case 'toggleExcelEquipSelectAll':  return typeof toggleExcelEquipSelectAll  === 'function' ? toggleExcelEquipSelectAll  : undefined;
+      case 'saveOrganizationDisplayName':return typeof saveOrganizationDisplayName=== 'function' ? saveOrganizationDisplayName: undefined;
+      case 'renderDashEventReport':      return typeof renderDashEventReport      === 'function' ? renderDashEventReport      : undefined;
+      case 'exportCurrentEventReportExcel': return typeof exportCurrentEventReportExcel === 'function' ? exportCurrentEventReportExcel : undefined;
+      case 'sendCurrentReportToGroq':    return typeof sendCurrentReportToGroq    === 'function' ? sendCurrentReportToGroq    : undefined;
+      case 'saveGroqApiKey':             return typeof saveGroqApiKey             === 'function' ? saveGroqApiKey             : undefined;
+      case 'triggerGroqPrompt':          return typeof triggerGroqPrompt          === 'function' ? triggerGroqPrompt          : undefined;
+      case 'triggerGroqCustomPrompt':    return typeof triggerGroqCustomPrompt    === 'function' ? triggerGroqCustomPrompt    : undefined;
+      case 'copyGroqResponse':           return typeof copyGroqResponse           === 'function' ? copyGroqResponse           : undefined;
+      case 'handleLoginSubmit':            return typeof handleLoginSubmit            === 'function' ? handleLoginSubmit            : undefined;
       default: return undefined;
     }
   })(name);
@@ -301,10 +326,15 @@ function expose(name) {
   'toggleTagPickerPopover','closeTagPickerPopover','selectTagColor','addCustomTagFromPicker','quickAddTag','removeEventFormTag',
   'toggleMemberPickerPopover','closeMemberPickerPopover','toggleEventMemberAssignment','removeEventFormMember',
   'onEventLocationInput','handleEventFileUpload','setCoverAttachment','removeEventAttachment','removeEventCover',
-  'renderOrganizationMembers','openMemberModal','editMemberPermissions','onMemberRolePresetChange','saveMember','deleteMember','copyOrganizationInviteLink','copyMemberInvite'
-,
+  'renderOrganizationMembers','openMemberModal','editMemberPermissions','onMemberRolePresetChange','saveMember','deleteMember','copyOrganizationInviteLink','copyMemberInvite',
+  'handleLoginSubmit',
   'openImportExcelModal','closeImportExcelModal','handleExcelFileSelect','toggleExcelPreviewRow',
-  'toggleExcelPreviewSelectAll','updateExcelPreviewQty','confirmImportExcel','exportEventsExcel','exportSingleEventExcel'
+  'toggleExcelPreviewSelectAll','updateExcelPreviewQty','confirmImportExcel','exportEventsExcel','exportSingleEventExcel',
+  'openImportInventoryModal','closeImportInventoryModal','handleInventoryExcelFileSelect','toggleInventoryPreviewRow',
+  'toggleInventoryPreviewSelectAll','confirmImportInventoryExcel','changeInventoryPreviewCategory','filterInventoryPreviewByCategory',
+  'updateItemCategoryQuick',
+  'switchDashSubtab','switchExcelModalTab','toggleExcelEquipPreviewRow','toggleExcelEquipSelectAll','saveOrganizationDisplayName',
+  'renderDashEventReport','exportCurrentEventReportExcel','sendCurrentReportToGroq','saveGroqApiKey','triggerGroqPrompt','triggerGroqCustomPrompt','copyGroqResponse'
 ].forEach(expose);
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
@@ -392,33 +422,41 @@ function showLogin() {
   }
 }
 
-function initLandingGlowCursor() {
-  if (landingGlowCursor) return;
+async function initLandingGlowCursor() {
+  if (landingGlowCursor || isLoadingLandingGlowCursor) return;
   const landing = document.getElementById('login-screen');
   if (!landing) return;
 
   // Não inicializa em dispositivos que preferem menos movimento
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-  landingGlowCursor = mountGlowCursor(landing, {
-    color: '#6f1717',
-    secondaryColor: '#6f1717',
-    trailLength: 40,
-    trailWidth: 8,
-    trailTaper: 0.8,
-    followSpeed: 0.16,
-    glowIntensity: 1.9,
-    glowSpread: 1.2,
-    hotspot: 0.65,
-    brightness: 1.25,
-    opacity: 1,
-    pulseSpeed: 1.1,
-    noiseStrength: 0.035,
-    idleFade: true,
-    idleTimeout: 700,
-    fadeDuration: 900,
-    blendMode: 'screen'
-  });
+  isLoadingLandingGlowCursor = true;
+  try {
+    const { mountGlowCursor } = await import('./glow-cursor.js');
+    landingGlowCursor = mountGlowCursor(landing, {
+      color: '#6f1717',
+      secondaryColor: '#6f1717',
+      trailLength: 40,
+      trailWidth: 8,
+      trailTaper: 0.8,
+      followSpeed: 0.16,
+      glowIntensity: 1.9,
+      glowSpread: 1.2,
+      hotspot: 0.65,
+      brightness: 1.25,
+      opacity: 1,
+      pulseSpeed: 1.1,
+      noiseStrength: 0.035,
+      idleFade: true,
+      idleTimeout: 700,
+      fadeDuration: 900,
+      blendMode: 'screen'
+    });
+  } catch (error) {
+    console.warn('[estoque-me] Efeito visual da tela inicial indisponível:', error);
+  } finally {
+    isLoadingLandingGlowCursor = false;
+  }
 }
 
 // Pausa o cursor da landing (mantém instância para reusar ao voltar)
@@ -1232,6 +1270,7 @@ async function showApp(user) {
   showLoadingOverlay('Carregando dados do estoque…');
   try {
     await loadAllData();
+    await loadOrganizationDisplayName();
   } catch (err) {
     console.error('[estoque-me] Erro ao carregar dados:', err);
   } finally {
@@ -1242,8 +1281,9 @@ async function showApp(user) {
 }
 
 // LOGIN FORM
-safeOn('login-form', 'submit', async e => {
-  e.preventDefault();
+async function handleLoginSubmit(e) {
+  if (e) e.preventDefault();
+
   const btn = document.getElementById('login-btn');
   const spinner = btn?.querySelector('.btn-spinner');
   const label   = btn?.querySelector('span');
@@ -1257,9 +1297,13 @@ safeOn('login-form', 'submit', async e => {
   const email = document.getElementById('login-email').value.trim();
   const pass  = document.getElementById('login-password').value;
 
+  console.log('[estoque-me] Tentando login para:', email);
+
   try {
     await signInWithEmailAndPassword(auth, email, pass);
+    console.log('[estoque-me] Autenticação Firebase bem-sucedida');
   } catch (err) {
+    console.error('[estoque-me] Erro na autenticação:', err);
     const messages = {
       'auth/user-not-found':  'E-mail não encontrado.',
       'auth/wrong-password':  'Senha incorreta.',
@@ -1276,7 +1320,10 @@ safeOn('login-form', 'submit', async e => {
     if (label) label.style.display = 'inline';
     if (spinner) spinner.style.display = 'none';
   }
-});
+}
+window.handleLoginSubmit = handleLoginSubmit;
+safeOn('login-form', 'submit', handleLoginSubmit);
+
 
 // LOGOUT
 safeOn('logout-btn', 'click', async () => {
@@ -1361,6 +1408,7 @@ function navigate(page) {
     case 'charts':       renderCharts(); break;
     case 'movements':    renderMovements(); break;
     case 'organization': renderOrganizationMembers(); break;
+    case 'ai':           renderAiPage(); break;
   }
 }
 
@@ -1372,7 +1420,90 @@ document.querySelectorAll('.nav-item[data-page]').forEach(el => {
   });
 });
 
-// ── Data Loading ───────────────────────────────────────────
+// ── Data Loading & Category Classification ─────────────────
+const INVENTORY_EQUIP_KEYWORDS = [
+  'bike', 'bicicleta', 'carrinho', 'ombrelone', 'cesto', 'maquina', 'máquina',
+  'moinho', 'cupula', 'cúpula', 'gaveta', 'chocolateira', 'extencao', 'extensão',
+  'esgoto', 'porta filtro', 'tamper', 'pincel', 'borracha', 'lixeira', 'lampada',
+  'lâmpada', 'pitcher', 'pamper', 'polvilhador', 'prato', 'caixa de gelo', 'colher',
+  'organizador', 'quadro', 'garrafa', 'garafa', 'bunn', 'refresqueira', 'face coffee',
+  'locacao', 'locação', 'stencil', 'vasilha', 'plotagem', 'cardapio', 'cardápio', 'pelota',
+  'equipamento', 'utensilio', 'utensílio', 'estrutura', 'suporte', 'mesa', 'termica',
+  'térmica', 'liquidificador', 'termometro', 'termômetro', 'balanca', 'balança', 'filtro bunn'
+];
+
+function detectInventoryItemCategory(name) {
+  const norm = String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  for (const kw of INVENTORY_EQUIP_KEYWORDS) {
+    if (norm.includes(kw)) return 'Equipamentos';
+  }
+  return 'Insumos';
+}
+
+async function updateItemCategoryQuick(itemId, newCategory) {
+  const item = items.find(i => i.id === itemId);
+  if (!item) return;
+  const oldCategory = item.category;
+  item.category = newCategory;
+  updateCategoryFilters();
+  renderInventory();
+  if (currentPage === 'dashboard') renderDashboard();
+  if (currentPage === 'patrimonio') renderPatrimonio();
+
+  try {
+    await updateDoc(orgDoc('items', itemId), {
+      category: newCategory,
+      updatedAt: serverTimestamp()
+    });
+    toast(`"${item.name}" agora está em ${newCategory}!`, 'success');
+  } catch (err) {
+    console.error('[estoque-me] Erro ao alterar categoria do item:', err);
+    item.category = oldCategory;
+    renderInventory();
+    toast('Erro ao atualizar categoria: ' + err.message, 'error');
+  }
+}
+
+async function autoClassifyInventoryItems() {
+  if (!items || !items.length) return;
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) return;
+
+  const toUpdate = [];
+  items.forEach(item => {
+    const detected = detectInventoryItemCategory(item.name);
+    if (detected === 'Equipamentos' && (item.category || '').toLowerCase() !== 'equipamentos') {
+      item.category = 'Equipamentos';
+      toUpdate.push(item);
+    }
+  });
+
+  if (toUpdate.length > 0) {
+    console.log(`[estoque-me] Reclassificando ${toUpdate.length} equipamentos automaticamente:`, toUpdate.map(i => i.name));
+    updateCategoryFilters();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'patrimonio') renderPatrimonio();
+
+    // Persiste no Firestore em segundo plano
+    for (const item of toUpdate) {
+      try {
+        await updateDoc(orgDoc('items', item.id), {
+          category: 'Equipamentos',
+          updatedAt: serverTimestamp()
+        });
+      } catch (err) {
+        console.warn(`[estoque-me] Erro ao sincronizar categoria do item ${item.name}:`, err);
+      }
+    }
+  }
+}
+
 async function loadAllData() {
   const results = await Promise.allSettled([loadItems(), loadMovements(), loadEvents(), loadOrganizationMembers(), loadAssets()]);
   results
@@ -1387,11 +1518,21 @@ async function loadItems() {
     const snap = await withTimeout(getDocs(orgCol('items')), 15000, 'carregar itens');
     const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-    items = mergeDuplicateItemsForDisplay(rawItems);
+    const merged = mergeDuplicateItemsForDisplay(rawItems);
+    if (merged.length > 0 || !items.length) {
+      items = merged;
+    }
     updateCategoryFilters();
+    autoClassifyInventoryItems();
+    return items;
   } catch (err) {
-    items = [];
-    console.warn('[estoque-me] Sem permissão para carregar itens:', err);
+    console.warn('[estoque-me] Erro ao carregar itens do Firestore:', err);
+    if (!items || !items.length) {
+      items = [];
+    }
+    updateCategoryFilters();
+    autoClassifyInventoryItems();
+    return items;
   }
 }
 
@@ -1602,11 +1743,47 @@ function updateCategoryFilters() {
 }
 
 // ── Dashboard ──────────────────────────────────────────────
+function switchDashSubtab(subtab, btn) {
+  const subtabs = document.querySelectorAll('.dash-subtab');
+  subtabs.forEach(tab => tab.style.display = 'none');
+
+  const target = document.getElementById(`dash-subtab-${subtab}`);
+  if (target) target.style.display = 'block';
+
+  const buttons = document.querySelectorAll('.dash-tab-btn');
+  buttons.forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+
+  switch(subtab) {
+    case 'overview':
+      renderDashboardOverview();
+      break;
+    case 'financial':
+      renderFinancial();
+      break;
+    case 'charts':
+      renderCharts();
+      break;
+    case 'movements':
+      renderMovements();
+      break;
+    case 'event-report':
+      renderDashEventReport();
+      break;
+  }
+}
+
 function renderDashboard() {
+  // Coordinate initial state
+  switchDashSubtab('overview', document.querySelector('.dash-tab-btn[data-subtab="overview"]'));
+}
+
+function renderDashboardOverview() {
   // Date
   document.getElementById('dash-date').textContent = new Date().toLocaleDateString('pt-BR', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
   });
+
 
   // Stats
   document.getElementById('stat-total-items').textContent = items.length;
@@ -1815,7 +1992,7 @@ function renderEquipamentos() {
           </div>
         </div>
         <div class="equip-status-pill ${isChecked ? 'pill-returned' : 'pill-pending'}">
-          ${isChecked ? 'Retornado ✓' : 'Pendente'}
+          ${isChecked ? 'Retornado ' : 'Pendente'}
         </div>
       </div>
     `;
@@ -2221,11 +2398,18 @@ function renderInventory() {
     const prices = ph.map(p => p.price).filter(Boolean);
     const avgPrice  = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
     const bestPrice = prices.length ? Math.min(...prices) : null;
-    const fiscalText = formatFiscalSummary(i.fiscal);
+    const isItemEquip = (i.category || '').toLowerCase() === 'equipamentos';
+    const fiscalText = formatFiscalSummary(i.fiscal || {});
+    const categorySelector = `
+      <select onchange="updateItemCategoryQuick('${i.id}', this.value)" title="Alterar categoria do produto" style="padding:2px 8px; font-size:0.75rem; font-weight:700; border-radius:12px; cursor:pointer; background:${isItemEquip ? 'rgba(217,119,6,0.15)' : 'rgba(16,185,129,0.15)'}; color:${isItemEquip ? '#d97706' : '#059669'}; border:1px solid ${isItemEquip ? 'rgba(217,119,6,0.35)' : 'rgba(16,185,129,0.35)'};">
+        <option value="Equipamentos" ${isItemEquip ? 'selected' : ''}>Equipamentos</option>
+        <option value="Insumos" ${!isItemEquip ? 'selected' : ''}>Insumos</option>
+      </select>
+    `;
     return `<tr>
       <td></td>
       <td><strong>${esc(i.name)}</strong>${i.notes?`<div style="font-size:0.75rem;color:var(--text-muted)">${esc(i.notes)}</div>`:''}</td>
-      <td>${esc(i.category||'—')}</td>
+      <td>${categorySelector}</td>
       <td>${esc(i.unit)}</td>
       <td style="font-weight:600;">${formatNum(i.quantity)}</td>
       <td>${formatNum(i.minStock)}</td>
@@ -3374,10 +3558,21 @@ async function deleteEvent(id) {
 // ============================================================
 let excelParsedRows = [];
 let excelImportTargetModal = false;
+let excelParsedInsumos = [];
+let excelParsedEquipamentos = [];
+let excelModalActiveTab = 'insumos';
+
+function handleExcelFileSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (file) processExcelFile(file);
+}
 
 function openImportExcelModal(targetExistingModal = false) {
   excelImportTargetModal = !!targetExistingModal;
   excelParsedRows = [];
+  excelParsedInsumos = [];
+  excelParsedEquipamentos = [];
+  excelModalActiveTab = 'insumos';
 
   const fileInput = document.getElementById('excel-file-input');
   if (fileInput) fileInput.value = '';
@@ -3388,20 +3583,16 @@ function openImportExcelModal(targetExistingModal = false) {
   const parsedSection = document.getElementById('excel-parsed-section');
   if (parsedSection) parsedSection.style.display = 'none';
 
+  ['import-event-name', 'import-event-location', 'import-event-station', 'import-event-guests', 'import-event-notes'].forEach(id => {
+    const input = document.getElementById(id);
+    if (input) input.value = '';
+  });
+
   const dateInput = document.getElementById('import-event-date');
   if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
 
-  const nameInput = document.getElementById('import-event-name');
-  if (nameInput) nameInput.value = '';
-
   const respInput = document.getElementById('import-event-responsible');
   if (respInput) respInput.value = (auth?.currentUser?.displayName || auth?.currentUser?.email?.split('@')[0] || 'Administrador');
-
-  const locInput = document.getElementById('import-event-location');
-  if (locInput) locInput.value = '';
-
-  const stnInput = document.getElementById('import-event-station');
-  if (stnInput) stnInput.value = '';
 
   const importBtn = document.getElementById('excel-import-btn');
   if (importBtn) {
@@ -3411,7 +3602,8 @@ function openImportExcelModal(targetExistingModal = false) {
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg> Confirmar e Criar Evento`;
   }
 
-  // Setup drag & drop listeners once
+  switchExcelModalTab('insumos');
+
   const dropzone = document.getElementById('excel-dropzone');
   if (dropzone && !dropzone._dragBound) {
     dropzone._dragBound = true;
@@ -3443,9 +3635,349 @@ function closeImportExcelModal() {
   closeModal('import-excel-modal');
 }
 
-function handleExcelFileSelect(event) {
-  const file = event?.target?.files?.[0];
-  if (file) processExcelFile(file);
+function switchExcelModalTab(tab) {
+  excelModalActiveTab = tab;
+  const tabInsumosBtn = document.getElementById('excel-tab-insumos-btn');
+  const tabEquipBtn = document.getElementById('excel-tab-equip-btn');
+  const tabInsumos = document.getElementById('excel-modal-tab-insumos');
+  const tabEquip = document.getElementById('excel-modal-tab-equip');
+
+  if (tab === 'insumos') {
+    tabInsumosBtn?.classList.add('active');
+    tabEquipBtn?.classList.remove('active');
+    if (tabInsumos) tabInsumos.style.display = 'block';
+    if (tabEquip) tabEquip.style.display = 'none';
+  } else {
+    tabInsumosBtn?.classList.remove('active');
+    tabEquipBtn?.classList.add('active');
+    if (tabInsumos) tabInsumos.style.display = 'none';
+    if (tabEquip) tabEquip.style.display = 'block';
+  }
+}
+
+function normalizeExcelText(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function parseExcelNumber(value) {
+  if (value instanceof Date) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  const text = String(value ?? '').trim();
+  if (!text) return 0;
+  const normalized = text
+    .replace(/[^\d,.-]/g, '')
+    .replace(/\.(?=\d{3}(?:\D|$))/g, '')
+    .replace(',', '.');
+  const parsed = parseFloat(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function parseExcelDateValue(value) {
+  if (value instanceof Date) return value.toISOString().split('T')[0];
+  if (typeof value === 'number') {
+    const jsDate = new Date(Math.round((value - 25569) * 86400 * 1000));
+    return jsDate.toISOString().split('T')[0];
+  }
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  if (text.includes('T')) {
+    const d = new Date(text);
+    if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+  }
+  const parts = text.split(/[\/\-]/);
+  if (parts.length === 3) {
+    if (parts[0].length === 4) return `${parts[0]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}`;
+    return `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
+  }
+  const parsed = Date.parse(text);
+  if (!isNaN(parsed)) {
+    const d = new Date(parsed);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  return text;
+}
+
+function isExcelMetaLabel(value) {
+  const text = normalizeExcelText(value);
+  // Labels exatos ou que começam com esses termos (ex: "data:", "local do evento")
+  const exactOrPrefix = [
+    'nome do evento', 'nome evento', 'evento', 'data do evento', 'data', 'hora do evento', 'hora',
+    'local do evento', 'local', 'endereco', 'responsavel', 'barista', 'cliente',
+    'cardapio', 'estacao', 'convidados', 'doses', 'telefone', 'observacoes', 'observacao',
+    'cidade', 'uf', 'cep', 'contato', 'whatsapp', 'email'
+  ];
+  return exactOrPrefix.some(label => text === label || text.startsWith(`${label}:`));
+}
+
+function getNextExcelValue(row, cellIndex) {
+  for (let k = cellIndex + 1; k < row.length; k++) {
+    if (row[k] !== '') return String(row[k]).trim();
+  }
+  return '';
+}
+
+function extractExcelMeta(rawRows) {
+  const meta = {
+    name: '', client: '', responsible: '', date: '', time: '',
+    doses: '', menu: '', location: '', address: '', guests: '', phone: '', notes: ''
+  };
+
+  for (let r = 0; r < Math.min(rawRows.length, 18); r++) {
+    const row = rawRows[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      const cell = normalizeExcelText(row[c]);
+      if (!cell) continue;
+      const next = getNextExcelValue(row, c);
+      if (!next) continue;
+
+      if (cell.includes('nome do evento') || cell === 'nome evento') meta.name = meta.name || next;
+      else if (cell.includes('barista') || cell.includes('responsavel')) meta.responsible = meta.responsible || next;
+      else if (cell.includes('cliente')) meta.client = meta.client || next;
+      else if (cell === 'data' || cell.startsWith('data do') || cell.startsWith('data ')) meta.date = meta.date || parseExcelDateValue(next);
+      else if (cell.includes('doses')) meta.doses = meta.doses || next;
+      else if (cell === 'hora' || cell.startsWith('hora ') || cell.startsWith('hora do')) meta.time = meta.time || next;
+      else if (cell.includes('cardapio') || cell.includes('estacao')) meta.menu = meta.menu || next;
+      else if (cell === 'local' || cell.startsWith('local do') || cell.startsWith('local ')) meta.location = meta.location || next;
+      else if (cell.includes('endereco')) meta.address = meta.address || next;
+      else if (cell.includes('convidados')) meta.guests = meta.guests || next;
+      else if (cell.includes('telefone')) meta.phone = meta.phone || next;
+      else if (cell.includes('observa')) meta.notes = meta.notes || next;
+
+    }
+  }
+
+  return meta;
+}
+
+function looksLikeExcelTableHeader(row) {
+  const cells = (row || []).map(normalizeExcelText);
+  const hasQty = cells.some(c => c === 'qtd' || c === 'qtde' || c.includes('quantidade') || c.includes('levada'));
+  // Evita termos muito genéricos como 'item' ou 'nome' sozinhos que podem bater em linhas de metadata
+  const hasItemName = cells.some(c =>
+    c === 'insumo' || c === 'insumos' || c === 'material' || c === 'materiais' ||
+    c === 'equipamento' || c === 'equipamentos' ||
+    c === 'descricao' || c === 'produto' || c === 'produtos' ||
+    c === 'item' || c === 'itens'
+  );
+  return hasItemName && hasQty;
+}
+
+function detectExcelSheetKind(sheetName, rawRows) {
+  // 1. Prioridade máxima: nome da aba
+  const name = normalizeExcelText(sheetName);
+  if (name.includes('equip') || name.includes('material')) return 'equipamentos';
+  if (name.includes('insumo')) return 'insumos';
+
+  // 2. Busca no cabeçalho REAL da tabela (linha que parece header)
+  for (let r = 0; r < Math.min(rawRows.length, 40); r++) {
+    const row = rawRows[r] || [];
+    if (!looksLikeExcelTableHeader(row)) continue;
+    const cells = row.map(normalizeExcelText);
+    const hasEquip = cells.some(c => c.includes('equipamento') || c === 'material' || c === 'materiais');
+    const hasInsumo = cells.some(c => c === 'insumo' || c === 'insumos');
+    if (hasEquip && !hasInsumo) return 'equipamentos';
+    if (hasInsumo && !hasEquip) return 'insumos';
+    // ambos → aba mista (side-by-side), não classifica aqui
+    break;
+  }
+
+  return '';
+}
+
+function parseStandardExcelItemSheet(rawRows, kind) {
+  const rows = [];
+  let headerIndex = -1;
+  let nameCol = -1;
+  let qtyCol = -1;
+  let returnedCol = -1;
+
+  for (let r = 0; r < Math.min(rawRows.length, 40); r++) {
+    const row = rawRows[r] || [];
+    if (!looksLikeExcelTableHeader(row)) continue;
+
+    const cells = row.map(normalizeExcelText);
+
+    // Tenta achar coluna de nome na ordem de especificidade (mais específico primeiro)
+    if (kind === 'equipamentos') {
+      nameCol = cells.findIndex(c => c.includes('equipamento'));
+      if (nameCol === -1) nameCol = cells.findIndex(c => c === 'material' || c === 'materiais');
+    } else {
+      nameCol = cells.findIndex(c => c === 'insumo' || c === 'insumos');
+      if (nameCol === -1) nameCol = cells.findIndex(c => c.includes('produto'));
+    }
+    // Fallback genérico para ambos — evita 'nome' pois bate em 'NOME DO EVENTO'
+    if (nameCol === -1) nameCol = cells.findIndex(c => c === 'item' || c === 'itens' || c === 'descricao' || c === 'descricoes');
+
+    qtyCol = cells.findIndex(c => c === 'qtd' || c === 'qtde' || c.includes('quantidade') || c.includes('levada'));
+    returnedCol = cells.findIndex(c => c.includes('voltou') || c.includes('retorno') || c.includes('devol'));
+
+
+    if (nameCol !== -1 && qtyCol !== -1) {
+      // Guarda extra: rejeita se a coluna de "nome" na própria linha de header
+      // parece um label de metadata (ex: "NOME DO EVENTO", "DATA", "HORA", "LOCAL")
+      // Isso evita detectar a linha de cabeçalho de metadata como tabela de itens
+      const metaLikeNameCols = ['nome do evento', 'nome evento', 'data', 'data do evento', 'hora', 'local', 'endereco', 'responsavel', 'barista'];
+      const nameHeader = cells[nameCol];
+      if (metaLikeNameCols.includes(nameHeader)) {
+        nameCol = -1; // rejeita este candidato, continua procurando
+        continue;
+      }
+      headerIndex = r;
+      break;
+    }
+
+  }
+
+  if (headerIndex === -1) return rows;
+
+  for (let r = headerIndex + 1; r < rawRows.length; r++) {
+    const row = rawRows[r] || [];
+    const rawName = row[nameCol];
+    const name = String(rawName ?? '').trim();
+    if (!name || isExcelMetaLabel(name)) continue;
+
+    const normalizedName = normalizeExcelText(name);
+    if (['insumo', 'insumos', 'material', 'materiais', 'equipamento', 'equipamentos', 'total'].includes(normalizedName)) continue;
+
+    const qty = parseExcelNumber(row[qtyCol]);
+    const returned = returnedCol >= 0 ? parseExcelNumber(row[returnedCol]) : 0;
+    if (kind === 'insumos' && qty <= 0) continue;
+
+    rows.push({
+      name,
+      qty: kind === 'equipamentos' ? (qty > 0 ? qty : 1) : qty,
+      returned,
+      selected: true,
+      notes: kind === 'equipamentos'
+        ? 'Equipamento de evento cadastrado via Excel'
+        : 'Cadastrado via importação de Excel',
+    });
+  }
+
+  return rows;
+}
+
+function parseEventAssemblySheet(rawRows) {
+  const insumos = [];
+  const equipamentos = [];
+  const meta = extractExcelMeta(rawRows);
+
+  // 2. Find the header row for the tables
+  let tableHeaderRow = -1;
+  let colMatName = 0, colMatQty = 3, colMatCheck = 4;
+  let colInsName = 5, colInsQty = 6, colInsCheck = 7, colInsRet = 8;
+
+  for (let r = 0; r < Math.min(rawRows.length, 40); r++) {
+    const row = (rawRows[r] || []).map(c => String(c || '').trim().toUpperCase());
+    const hasMat = row.some(c => c === 'MATERIAL' || c === 'MATERIAIS');
+    const hasIns = row.some(c => c === 'INSUMOS' || c === 'INSUMO');
+    if (hasMat && hasIns && looksLikeExcelTableHeader(rawRows[r])) {
+      tableHeaderRow = r;
+      colMatName = row.findIndex(c => c === 'MATERIAL' || c === 'MATERIAIS');
+      colInsName = row.findIndex(c => c === 'INSUMOS' || c === 'INSUMO');
+      const matQty = row.findIndex((c, i) => i > colMatName && i < colInsName && (c === 'QTD' || c.includes('QUANTIDADE')));
+      const insQty = row.findIndex((c, i) => i > colInsName && (c === 'QTD' || c.includes('QUANTIDADE') || c.includes('LEVADA')));
+      const insRet = row.findIndex((c, i) => i > colInsName && (c.includes('VOLTOU') || c.includes('RETORNO') || c.includes('DEVOL')));
+      if (matQty !== -1) colMatQty = matQty;
+      if (insQty !== -1) colInsQty = insQty;
+      if (insRet !== -1) colInsRet = insRet;
+      break;
+    }
+  }
+
+  if (tableHeaderRow !== -1) {
+    for (let r = tableHeaderRow + 1; r < rawRows.length; r++) {
+      const row = rawRows[r] || [];
+      if (row.length === 0 || (row.length === 1 && row[0] === '')) continue;
+
+      const matName = String(row[colMatName] || '').trim();
+      if (matName && matName.toUpperCase() !== 'MATERIAL' && !isExcelMetaLabel(matName)) {
+        equipamentos.push({
+          name: matName,
+          qty: parseExcelNumber(row[colMatQty]) || 1,
+          selected: true,
+          notes: 'Equipamento de evento cadastrado via Excel',
+        });
+      }
+
+      const insName = String(row[colInsName] || '').trim();
+      if (insName && insName.toUpperCase() !== 'INSUMOS' && !isExcelMetaLabel(insName)) {
+        const qty = parseExcelNumber(row[colInsQty]);
+        if (qty <= 0) continue;
+        insumos.push({
+          name: insName,
+          qty,
+          returned: parseExcelNumber(row[colInsRet]),
+          selected: true,
+          notes: `Cadastrado via importação de Excel (Fator: ${row[colInsCheck] || 1})`,
+        });
+      }
+    }
+  }
+
+  return { meta, insumos, equipamentos };
+}
+
+function addExcelParsedInsumo(item) {
+  if (!item?.name || isExcelMetaLabel(item.name)) return;
+  const alreadyAdded = excelParsedInsumos.some(row => normalizeExcelText(row.name) === normalizeExcelText(item.name));
+  if (alreadyAdded) return;
+
+  const catLookup = typeof lookupSpreadsheetData === 'function' ? lookupSpreadsheetData(item.name) : null;
+  const existingItem = (typeof items !== 'undefined' && Array.isArray(items))
+    ? items.find(i => normalizeExcelText(i.name) === normalizeExcelText(item.name))
+    : null;
+
+  const unit = catLookup ? catLookup.purchaseUnit : (existingItem?.unit || 'un');
+  const price = catLookup ? catLookup.purchasePrice : (existingItem?.lastPrice || 0);
+  const factor = catLookup ? (catLookup.purchaseQty || 1) : 1;
+  const unitCost = catLookup ? catLookup.unitPrice : (factor > 0 ? (price / factor) : price);
+
+  let returned = item.returned || 0;
+  // Se a quantidade levada for alta (> 50, ex: 1890g de café) e o retorno for decimal pequeno (< 10, ex: 0.89kg),
+  // converte kg para gramas automaticamente (0.89 -> 890)
+  if (returned > 0 && returned < 10 && item.qty > 50) {
+    returned = Math.round(returned * 1000);
+  }
+
+  const consumed = Math.max(0, item.qty - returned);
+  const itemObj = {
+    selected: item.selected !== false,
+    name: item.name,
+    category: 'Insumos',
+    unit,
+    price,
+    factor,
+    unitCost,
+    qty: item.qty,
+    returned: item.returned || 0,
+    consumed,
+    totalCost: consumed * unitCost
+  };
+
+  excelParsedInsumos.push(itemObj);
+  excelParsedRows.push(itemObj);
+}
+
+function addExcelParsedEquipamento(item) {
+  if (!item?.name || isExcelMetaLabel(item.name)) return;
+  const alreadyAdded = excelParsedEquipamentos.some(row => normalizeExcelText(row.name) === normalizeExcelText(item.name));
+  if (alreadyAdded) return;
+
+  excelParsedEquipamentos.push({
+    selected: item.selected !== false,
+    name: item.name,
+    category: 'Equipamentos',
+    unit: 'un',
+    qty: item.qty > 0 ? item.qty : 1
+  });
 }
 
 function processExcelFile(file) {
@@ -3464,104 +3996,140 @@ function processExcelFile(file) {
   reader.onload = function(e) {
     try {
       const data = new Uint8Array(e.target.result);
-      const workbook = XLSX.read(data, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+      const workbook = XLSX.read(data, { type: 'array', cellDates: true });
 
-      if (!rawRows || rawRows.length < 2) {
+      // ── DEBUG: estrutura da planilha ──────────────────────────
+      console.group('[EstoqueMe] DEBUG Excel Import');
+      console.log('Abas encontradas:', workbook.SheetNames);
+      const sheets = workbook.SheetNames.map(sheetName => ({
+        sheetName,
+        rawRows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '' })
+      })).filter(sheet => sheet.rawRows && sheet.rawRows.length >= 2);
+
+      sheets.forEach(({ sheetName, rawRows }) => {
+        console.group(`Aba: "${sheetName}"`);
+        console.log('Total de linhas:', rawRows.length);
+        console.log('Primeiras 8 linhas:');
+        rawRows.slice(0, 8).forEach((row, i) => console.log(`  row[${i}]:`, JSON.stringify(row)));
+        const kind = detectExcelSheetKind(sheetName, rawRows);
+        console.log('detectExcelSheetKind →', kind || '(vazio/não detectado)');
+        const sideBySide = rawRows.slice(0, 40).some(row => {
+          const cells = (row || []).map(c => String(c || '').trim().toUpperCase());
+          return cells.includes('MATERIAL') && cells.includes('INSUMOS') && looksLikeExcelTableHeader(row);
+        });
+        console.log('hasSideBySideTable →', sideBySide);
+        console.groupEnd();
+      });
+      console.groupEnd();
+      // ────────────────────────────────────────────────────────────
+
+
+      if (!sheets.length) {
         toast('A planilha parece estar vazia ou sem cabeçalhos.', 'warning');
         return;
       }
 
-      // Analyze header row
-      let headerRowIdx = 0;
-      for (let r = 0; r < Math.min(rawRows.length, 5); r++) {
-        const rowTexts = (rawRows[r] || []).map(c => String(c).toLowerCase().trim());
-        if (rowTexts.some(t => t.includes('material') || t.includes('produto') || t.includes('item') || t.includes('fator'))) {
-          headerRowIdx = r;
-          break;
-        }
-      }
+      excelParsedInsumos = [];
+      excelParsedEquipamentos = [];
+      excelParsedRows = []; // backward compatibility
 
-      const headers = (rawRows[headerRowIdx] || []).map(c => String(c).toLowerCase().trim());
-      let colMat = headers.findIndex(h => h.includes('material') || h.includes('produto') || h.includes('item') || h.includes('nome') || h.includes('descricao') || h.includes('descrição'));
-      let colUnit = headers.findIndex(h => h.includes('unidade') || h.includes('unid') || h.includes('und') || h.includes('un') || h.includes('medida'));
-      let colPrice = headers.findIndex(h => h.includes('preço') || h.includes('preco') || h.includes('compra') || h.includes('valor'));
-      let colFactor = headers.findIndex(h => h.includes('fator') || h.includes('correção') || h.includes('correcao') || h.includes('embalagem'));
-      let colQty = headers.findIndex(h => h.includes('quantidade') || h.includes('qtd') || h.includes('levada') || h.includes('total'));
+      let meta = {
+        name: '',
+        client: '',
+        responsible: '',
+        date: '',
+        time: '',
+        doses: '',
+        menu: '',
+        location: '',
+        address: '',
+        guests: '',
+        phone: '',
+        notes: ''
+      };
 
-      // Fallbacks if columns weren't found by name
-      if (colMat === -1) colMat = 0;
-      if (colUnit === -1) colUnit = 1;
-      if (colPrice === -1) colPrice = 2;
-      if (colFactor === -1) colFactor = 3;
+      for (const { sheetName, rawRows } of sheets) {
+        Object.assign(meta, Object.fromEntries(
+          Object.entries(extractExcelMeta(rawRows)).filter(([, value]) => value)
+        ));
 
-      excelParsedRows = [];
-      for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
-        const row = rawRows[r];
-        if (!row || !row[colMat]) continue;
-
-        const name = String(row[colMat]).trim();
-        if (!name || name.toLowerCase().startsWith('total')) continue;
-
-        let unit = colUnit >= 0 && row[colUnit] ? String(row[colUnit]).trim() : 'un';
-        let uNorm = unit.toLowerCase();
-        if (uNorm in {'und':1, 'unidade':1}) unit = 'un';
-        else if (uNorm in {'ml':1, 'mililitro':1}) unit = 'ml';
-        else if (uNorm in {'g':1, 'grama':1, 'gramas':1}) unit = 'g';
-        else if (uNorm in {'kg':1, 'quilo':1}) unit = 'kg';
-        else if (uNorm in {'l':1, 'litro':1}) unit = 'L';
-
-        let price = 0;
-        if (colPrice >= 0 && row[colPrice] !== '') {
-          price = parseFloat(String(row[colPrice]).replace(/[^\d.-]/g, '').replace(',', '.')) || 0;
-        }
-
-        let factor = 1;
-        if (colFactor >= 0 && row[colFactor] !== '') {
-          factor = parseFloat(String(row[colFactor]).replace(/[^\d.-]/g, '').replace(',', '.')) || 1;
-        }
-        if (factor <= 0) factor = 1;
-
-        // Try catalog lookup if price or factor are missing
-        const catLookup = lookupSpreadsheetData(name);
-        if (price === 0 && catLookup) price = catLookup.purchasePrice;
-        if (factor === 1 && catLookup && catLookup.purchaseQty > 1) factor = catLookup.purchaseQty;
-        if (!unit && catLookup) unit = catLookup.purchaseUnit;
-
-        let qty = 1;
-        if (colQty >= 0 && row[colQty] !== '' && colQty !== colPrice && colQty !== colFactor) {
-          const parsedQty = parseFloat(String(row[colQty]).replace(/[^\d.-]/g, '').replace(',', '.'));
-          if (!isNaN(parsedQty) && parsedQty > 0) qty = parsedQty;
-        }
-
-        const unitCost = factor > 0 ? (price / factor) : price;
-        const totalCost = qty * unitCost;
-
-        excelParsedRows.push({
-          selected: true,
-          name,
-          unit,
-          price,
-          factor,
-          unitCost,
-          qty,
-          totalCost
+        const hasSideBySideTable = rawRows.slice(0, 40).some(row => {
+          const cells = (row || []).map(c => String(c || '').trim().toUpperCase());
+          const hasMat = cells.some(c => c === 'MATERIAL' || c === 'MATERIAIS');
+          const hasIns = cells.some(c => c === 'INSUMOS' || c === 'INSUMO');
+          return hasMat && hasIns && looksLikeExcelTableHeader(row);
         });
+
+        if (hasSideBySideTable) {
+          const parsed = parseEventAssemblySheet(rawRows);
+          Object.assign(meta, Object.fromEntries(
+            Object.entries(parsed.meta).filter(([, value]) => value)
+          ));
+          parsed.insumos.forEach(item => addExcelParsedInsumo(item));
+          parsed.equipamentos.forEach(item => addExcelParsedEquipamento(item));
+          continue;
+        }
+
+        const sheetKind = detectExcelSheetKind(sheetName, rawRows);
+        if (sheetKind === 'insumos') {
+          parseStandardExcelItemSheet(rawRows, 'insumos').forEach(item => addExcelParsedInsumo(item));
+        } else if (sheetKind === 'equipamentos') {
+          parseStandardExcelItemSheet(rawRows, 'equipamentos').forEach(item => addExcelParsedEquipamento(item));
+        } else {
+          // Aba não identificada: tenta 'insumos' primeiro e, se não retornar nada, tenta 'equipamentos'
+          const tryInsumos = parseStandardExcelItemSheet(rawRows, 'insumos');
+          if (tryInsumos.length > 0) {
+            tryInsumos.forEach(item => addExcelParsedInsumo(item));
+          } else {
+            parseStandardExcelItemSheet(rawRows, 'equipamentos').forEach(item => addExcelParsedEquipamento(item));
+          }
+        }
       }
 
-      if (excelParsedRows.length === 0) {
-        toast('Nenhum item válido identificado na planilha.', 'warning');
+      let eventFullName = meta.name || '';
+      if (meta.client && meta.name) {
+        if (!meta.name.toLowerCase().includes(meta.client.toLowerCase())) {
+          eventFullName = `${meta.client} - ${meta.name}`;
+        }
+      } else if (meta.client) {
+        eventFullName = meta.client;
+      }
+      if (!eventFullName) {
+        eventFullName = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, ' ');
+      }
+      meta.fullName = eventFullName;
+
+      if (excelParsedInsumos.length === 0 && excelParsedEquipamentos.length === 0) {
+        toast('Nenhum insumo ou equipamento identificado na planilha.', 'warning');
         return;
       }
 
-      // Populate form defaults
-      const cleanFileName = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, ' ');
+      // Preencher campos de cabeçalho do evento
       const nameInput = document.getElementById('import-event-name');
-      if (nameInput && !nameInput.value) {
-        nameInput.value = `Evento ${cleanFileName}`;
+      if (nameInput) nameInput.value = meta.fullName || `Evento ${file.name.replace(/\.[^/.]+$/, '')}`;
+
+      const dateInput = document.getElementById('import-event-date');
+      if (dateInput) dateInput.value = meta.date || new Date().toISOString().split('T')[0];
+
+      const respInput = document.getElementById('import-event-responsible');
+      if (respInput) respInput.value = meta.responsible || (auth?.currentUser?.email?.split('@')[0] || 'Responsável');
+
+      const locInput = document.getElementById('import-event-location');
+      if (locInput) locInput.value = meta.location ? (meta.location + (meta.address ? ` - ${meta.address}` : '')) : '';
+
+      const stnInput = document.getElementById('import-event-station');
+      if (stnInput) stnInput.value = meta.menu || meta.time || '';
+
+      const guestsInput = document.getElementById('import-event-guests');
+      if (guestsInput) {
+        const guestsText = [];
+        if (meta.guests) guestsText.push(`${meta.guests} convidados`);
+        if (meta.doses) guestsText.push(`${meta.doses} doses`);
+        guestsInput.value = guestsText.join(' · ');
       }
+
+      const notesInput = document.getElementById('import-event-notes');
+      if (notesInput) notesInput.value = meta.notes || '';
 
       renderExcelPreviewTable();
 
@@ -3571,7 +4139,7 @@ function processExcelFile(file) {
       const importBtn = document.getElementById('excel-import-btn');
       if (importBtn) importBtn.disabled = false;
 
-      toast(`Identificados ${excelParsedRows.length} materiais com sucesso!`, 'success');
+      toast(`Planilha lida: ${excelParsedInsumos.length} insumos e ${excelParsedEquipamentos.length} equipamentos identificados!`, 'success');
     } catch(err) {
       console.error('[estoque-me] erro ao ler excel:', err);
       toast('Erro ao processar planilha: ' + err.message, 'error');
@@ -3581,100 +4149,160 @@ function processExcelFile(file) {
 }
 
 function renderExcelPreviewTable() {
-  const tbody = document.getElementById('excel-preview-tbody');
-  const countBadge = document.getElementById('excel-parsed-count');
+  const tbodyInsumos = document.getElementById('excel-preview-tbody');
+  const tbodyEquip = document.getElementById('excel-equip-preview-tbody');
+  const countInsumos = document.getElementById('excel-insumos-count');
+  const countEquip = document.getElementById('excel-equip-count');
   const totalCostEl = document.getElementById('excel-preview-total-cost');
-  if (!tbody) return;
 
-  if (countBadge) countBadge.textContent = `${excelParsedRows.length} itens`;
+  if (countInsumos) countInsumos.textContent = `${excelParsedInsumos.length}`;
+  if (countEquip) countEquip.textContent = `${excelParsedEquipamentos.length}`;
 
   let grandTotal = 0;
-  tbody.innerHTML = excelParsedRows.map((item, idx) => {
-    const itemCost = item.selected ? (item.qty * item.unitCost) : 0;
-    grandTotal += itemCost;
 
-    return `
-      <tr style="${item.selected ? '' : 'opacity:0.5; background:var(--cream);'}">
-        <td style="text-align:center;">
-          <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleExcelPreviewRow(${idx}, this.checked)" />
-        </td>
-        <td>
-          <strong>${esc(item.name)}</strong>
-        </td>
-        <td>
-          <span class="badge badge-pending" style="font-size:0.75rem;">${esc(item.unit)}</span>
-        </td>
-        <td>
-          ${formatCurrency(item.price)}
-        </td>
-        <td>
-          <span style="font-weight:700; color:var(--brown-mid);">${formatNum(item.factor)}</span>
-        </td>
-        <td style="color:var(--text-muted); font-size:0.85rem;">
-          ${formatCurrency(item.unitCost)}/${esc(item.unit)}
-        </td>
-        <td>
-          <input type="number" min="0.01" step="any" value="${item.qty}"
-            style="width:90px; padding:4px 8px; border:1px solid var(--border); border-radius:4px; font-weight:700;"
-            oninput="updateExcelPreviewQty(${idx}, this.value)" />
-        </td>
-        <td style="text-align:right; font-weight:700; color:var(--brown-dark);">
-          ${formatCurrency(itemCost)}
-        </td>
-      </tr>
-    `;
-  }).join('');
+  // Render Insumos
+  if (tbodyInsumos) {
+    tbodyInsumos.innerHTML = excelParsedInsumos.map((item, idx) => {
+      const itemCost = item.selected ? ((item.qty - (item.returned || 0)) * item.unitCost) : 0;
+      grandTotal += Math.max(0, itemCost);
+
+      return `
+        <tr style="${item.selected ? '' : 'opacity:0.5; background:var(--cream);'}">
+          <td style="text-align:center;">
+            <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleExcelPreviewRow(${idx}, this.checked)" />
+          </td>
+          <td>
+            <strong>${esc(item.name)}</strong>
+          </td>
+          <td>
+            <span class="badge badge-insumo" style="font-size:0.75rem;">${esc(item.unit)}</span>
+          </td>
+          <td>
+            ${formatCurrency(item.price)}
+          </td>
+          <td>
+            <span style="font-weight:700; color:var(--brown-mid);">${formatNum(item.factor)}</span>
+          </td>
+          <td style="color:var(--text-muted); font-size:0.85rem;">
+            ${formatCurrency(item.unitCost)}/${esc(item.unit)}
+          </td>
+          <td>
+            <input type="number" min="0" step="any" value="${item.qty}"
+              style="width:90px; padding:4px 8px; border:1px solid var(--border); border-radius:4px; font-weight:700;"
+              oninput="updateExcelPreviewQty(${idx}, this.value)" />
+          </td>
+          <td>
+            <input type="number" min="0" step="any" value="${item.returned ?? 0}"
+              style="width:80px; padding:4px 8px; border:1px solid var(--border); border-radius:4px; font-weight:600; color:var(--brown-mid);"
+              oninput="updateExcelPreviewReturned(${idx}, this.value)" />
+          </td>
+          <td style="text-align:right; font-weight:700; color:var(--brown-dark);">
+            ${formatCurrency(Math.max(0, itemCost))}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  // Render Equipamentos
+  if (tbodyEquip) {
+    tbodyEquip.innerHTML = excelParsedEquipamentos.map((item, idx) => {
+      return `
+        <tr style="${item.selected ? '' : 'opacity:0.5; background:var(--cream);'}">
+          <td style="text-align:center;">
+            <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleExcelEquipPreviewRow(${idx}, this.checked)" />
+          </td>
+          <td>
+            <strong>${esc(item.name)}</strong>
+          </td>
+          <td>
+            <span class="badge badge-equip" style="font-size:0.75rem;">Equipamentos</span>
+          </td>
+          <td>
+            <input type="number" min="0" step="1" value="${item.qty}"
+              style="width:90px; padding:4px 8px; border:1px solid var(--border); border-radius:4px; font-weight:700;"
+              oninput="updateExcelEquipQty(${idx}, this.value)" />
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
 
   if (totalCostEl) totalCostEl.textContent = formatCurrency(grandTotal);
 }
 
 function toggleExcelPreviewRow(idx, checked) {
-  if (excelParsedRows[idx]) {
-    excelParsedRows[idx].selected = checked;
+  if (excelParsedInsumos[idx]) {
+    excelParsedInsumos[idx].selected = checked;
     renderExcelPreviewTable();
   }
 }
 
 function toggleExcelPreviewSelectAll(checked) {
-  excelParsedRows.forEach(r => r.selected = checked);
+  excelParsedInsumos.forEach(r => r.selected = checked);
   renderExcelPreviewTable();
 }
 
 function updateExcelPreviewQty(idx, val) {
   const qty = parseFloat(val) || 0;
-  if (excelParsedRows[idx]) {
-    excelParsedRows[idx].qty = qty;
-    excelParsedRows[idx].totalCost = qty * excelParsedRows[idx].unitCost;
-    
-    // Quick update total cost without redrawing whole table
-    let grandTotal = 0;
-    excelParsedRows.forEach(r => {
-      if (r.selected) grandTotal += (r.qty * r.unitCost);
-    });
-    const totalCostEl = document.getElementById('excel-preview-total-cost');
-    if (totalCostEl) totalCostEl.textContent = formatCurrency(grandTotal);
+  if (excelParsedInsumos[idx]) {
+    excelParsedInsumos[idx].qty = qty;
+    excelParsedInsumos[idx].consumed = Math.max(0, qty - (excelParsedInsumos[idx].returned || 0));
+    excelParsedInsumos[idx].totalCost = excelParsedInsumos[idx].consumed * excelParsedInsumos[idx].unitCost;
+    renderExcelPreviewTable();
+  }
+}
+
+function updateExcelPreviewReturned(idx, val) {
+  const ret = parseFloat(val) || 0;
+  if (excelParsedInsumos[idx]) {
+    excelParsedInsumos[idx].returned = ret;
+    excelParsedInsumos[idx].consumed = Math.max(0, (excelParsedInsumos[idx].qty || 0) - ret);
+    excelParsedInsumos[idx].totalCost = excelParsedInsumos[idx].consumed * excelParsedInsumos[idx].unitCost;
+    renderExcelPreviewTable();
+  }
+}
+
+function toggleExcelEquipPreviewRow(idx, checked) {
+  if (excelParsedEquipamentos[idx]) {
+    excelParsedEquipamentos[idx].selected = checked;
+    renderExcelPreviewTable();
+  }
+}
+
+function toggleExcelEquipSelectAll(checked) {
+  excelParsedEquipamentos.forEach(r => r.selected = checked);
+  renderExcelPreviewTable();
+}
+
+function updateExcelEquipQty(idx, val) {
+  const qty = parseFloat(val) || 0;
+  if (excelParsedEquipamentos[idx]) {
+    excelParsedEquipamentos[idx].qty = qty;
   }
 }
 
 async function confirmImportExcel() {
-  const selectedItems = excelParsedRows.filter(r => r.selected);
-  if (!selectedItems.length) {
-    toast('Selecione pelo menos um item da planilha para importar.', 'warning');
+  const selectedInsumos = excelParsedInsumos.filter(r => r.selected);
+  const selectedEquip = excelParsedEquipamentos.filter(r => r.selected);
+
+  if (!selectedInsumos.length && !selectedEquip.length) {
+    toast('Selecione pelo menos um item para importar.', 'warning');
     return;
   }
 
   const syncInventory = document.getElementById('excel-sync-inventory')?.checked ?? true;
 
   try {
-    // 1. Sincronizar itens com catálogo se necessário
+    // 1. Sincronizar Insumos no Catálogo com categoria 'Insumos'
     if (syncInventory) {
-      for (const row of selectedItems) {
+      for (const row of selectedInsumos) {
         const cleanName = row.name.toLowerCase().trim();
         let existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
         if (!existing) {
           const newItemData = {
             name: row.name,
-            category: 'Insumos de Evento',
+            category: 'Insumos',
             unit: row.unit || 'un',
             quantity: 0,
             minStock: 5,
@@ -3690,18 +4318,46 @@ async function confirmImportExcel() {
           row.itemId = existing.id;
         }
       }
+
+      // 2. Sincronizar Equipamentos no Catálogo com categoria 'Equipamentos'
+      for (const row of selectedEquip) {
+        const cleanName = row.name.toLowerCase().trim();
+        let existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
+        if (!existing) {
+          const newItemData = {
+            name: row.name,
+            category: 'Equipamentos',
+            unit: 'un',
+            quantity: row.qty || 1,
+            minStock: 1,
+            lastPrice: 0,
+            notes: `Equipamento de evento cadastrado via Excel`,
+            createdAt: serverTimestamp()
+          };
+          const docRef = await addDoc(orgCol('items'), newItemData);
+          const createdItem = { id: docRef.id, ...newItemData };
+          items.push(createdItem);
+          row.itemId = docRef.id;
+        } else {
+          row.itemId = existing.id;
+        }
+      }
     } else {
-      // Just match existing or leave id undefined
-      for (const row of selectedItems) {
+      for (const row of selectedInsumos) {
+        const cleanName = row.name.toLowerCase().trim();
+        const existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
+        row.itemId = existing ? existing.id : '';
+      }
+      for (const row of selectedEquip) {
         const cleanName = row.name.toLowerCase().trim();
         const existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
         row.itemId = existing ? existing.id : '';
       }
     }
 
-    // 2. Se o modal aberto for o de edição de evento atual, apenas injeta as linhas no evento
+    // 3. Se o modal aberto for o de edição de evento, adiciona as linhas no formulário
     if (excelImportTargetModal) {
-      selectedItems.forEach(row => {
+      selectedInsumos.forEach(row => {
         addEventItemRow({
           itemId: row.itemId,
           itemName: row.name,
@@ -3710,42 +4366,60 @@ async function confirmImportExcel() {
           purchaseUnit: row.unit,
           qtyRaw: row.qty,
           qtyUnit: row.unit,
-          returnedRaw: '',
+          returnedRaw: row.returned || '',
           returnedUnit: row.unit
         });
       });
       closeImportExcelModal();
-      toast(`${selectedItems.length} materiais inseridos no formulário do evento!`, 'success');
+      toast(`${selectedInsumos.length} insumos inseridos no formulário do evento!`, 'success');
       return;
     }
 
-    // 3. Caso padrão: Criar um novo evento completo a partir do Excel
+    // 4. Criar o novo evento completo a partir do Excel
     const eventName = (document.getElementById('import-event-name')?.value || 'Evento Importado').trim();
     const eventDate = document.getElementById('import-event-date')?.value || new Date().toISOString().split('T')[0];
     const eventResp = (document.getElementById('import-event-responsible')?.value || 'Responsável').trim();
     const eventLoc  = (document.getElementById('import-event-location')?.value || '').trim();
     const eventStn  = (document.getElementById('import-event-station')?.value || '').trim();
+    const eventGuests = (document.getElementById('import-event-guests')?.value || '').trim();
+    const eventNotes = (document.getElementById('import-event-notes')?.value || '').trim();
 
-    const eventItems = selectedItems.map(row => {
+    let totalEventCost = 0;
+    const eventItems = selectedInsumos.map(row => {
       const uPrice = row.unitCost || (row.factor > 0 ? (row.price / row.factor) : row.price);
+      const levada = row.qty || 0;
+      const voltou = row.returned || 0;
+      const consumido = Math.max(0, levada - voltou);
+      const itemCost = consumido * uPrice;
+      totalEventCost += itemCost;
+
       return {
         itemId: row.itemId || '',
         itemName: row.name,
-        category: 'Insumos de Evento',
+        category: 'Insumos',
         purchasePrice: row.price,
         purchaseQty: row.factor,
         purchaseUnit: row.unit,
         unitPrice: uPrice,
-        quantity: row.qty,
-        qtyRaw: row.qty,
+        quantity: levada,
+        qtyRaw: levada,
         qtyUnit: row.unit,
-        returned: 0,
-        returnedRaw: 0,
+        returned: voltou,
+        returnedRaw: voltou,
         returnedUnit: row.unit,
-        consumed: row.qty,
-        totalCost: row.qty * uPrice
+        consumed: consumido,
+        totalCost: itemCost
       };
     });
+
+    const eventEquipment = selectedEquip.map(row => ({
+      itemId: row.itemId || '',
+      itemName: row.name,
+      category: 'Equipamentos',
+      quantity: row.qty || 1,
+      unit: 'un',
+      returned: row.qty || 1
+    }));
 
     const newEventData = {
       name: eventName,
@@ -3753,8 +4427,11 @@ async function confirmImportExcel() {
       responsible: eventResp,
       location: eventLoc,
       station: eventStn,
-      notes: `Evento importado de planilha Excel com ${eventItems.length} itens.`,
+      guests: eventGuests,
+      notes: eventNotes || `Evento importado de planilha Excel com ${eventItems.length} insumos e ${eventEquipment.length} equipamentos.`,
       items: eventItems,
+      equipment: eventEquipment,
+      totalCost: totalEventCost,
       tags: [{ name: 'Excel', color: '#22c55e' }],
       members: [],
       attachments: [],
@@ -3767,14 +4444,558 @@ async function confirmImportExcel() {
 
     const docRef = await addDoc(orgCol('events'), newEventData);
     await loadEvents();
+    await loadItems();
     closeImportExcelModal();
+
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'inventory') renderInventory();
 
-    toast(`Evento "${eventName}" criado com sucesso com ${eventItems.length} itens!`, 'success');
+    toast(`Evento "${eventName}" importado com sucesso (${eventItems.length} insumos e ${eventEquipment.length} equipamentos)!`, 'success');
   } catch(err) {
-    console.error('[estoque-me] erro ao importar excel:', err);
-    toast('Erro ao importar itens: ' + err.message, 'error');
+    console.error('[estoque-me] erro ao confirmar importação:', err);
+    toast('Erro ao importar evento: ' + err.message, 'error');
+  }
+}
+
+// ── Import Inventory Items & Correction Factors from Excel (.xlsx) ──
+let inventoryParsedRows = [];
+let inventoryPreviewFilter = 'all';
+
+function openImportInventoryModal() {
+  inventoryParsedRows = [];
+  inventoryPreviewFilter = 'all';
+
+  const fileInput = document.getElementById('inventory-excel-file-input');
+  if (fileInput) fileInput.value = '';
+
+  const badge = document.getElementById('inventory-excel-file-badge');
+  if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
+
+  const parsedSection = document.getElementById('inventory-excel-parsed-section');
+  if (parsedSection) parsedSection.style.display = 'none';
+
+  const importBtn = document.getElementById('inventory-excel-import-btn');
+  if (importBtn) importBtn.disabled = true;
+
+  const dropzone = document.getElementById('inventory-excel-dropzone');
+  if (dropzone && !dropzone._dragBound) {
+    dropzone._dragBound = true;
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('dragover');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        processInventoryExcelFile(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  openModal('import-inventory-modal');
+}
+
+function closeImportInventoryModal() {
+  closeModal('import-inventory-modal');
+}
+
+function handleInventoryExcelFileSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (file) processInventoryExcelFile(file);
+}
+
+function filterInventoryPreviewByCategory(cat) {
+  inventoryPreviewFilter = cat;
+  document.querySelectorAll('#inventory-excel-parsed-section .excel-modal-tab').forEach(t => t.classList.remove('active'));
+  const activeTab = document.getElementById(`inv-excel-tab-${cat.toLowerCase()}`);
+  if (activeTab) activeTab.classList.add('active');
+  renderInventoryPreviewTable();
+}
+
+function changeInventoryPreviewCategory(idx, newCategory) {
+  if (inventoryParsedRows[idx]) {
+    inventoryParsedRows[idx].category = newCategory;
+    renderInventoryPreviewTable();
+  }
+}
+
+function processInventoryExcelFile(file) {
+  if (!window.XLSX) {
+    toast('Biblioteca Excel (SheetJS) não carregada. Verifique sua conexão.', 'error');
+    return;
+  }
+
+  const badge = document.getElementById('inventory-excel-file-badge');
+  if (badge) {
+    badge.style.display = 'inline-flex';
+    badge.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ${esc(file.name)} (${(file.size / 1024).toFixed(1)} KB)`;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+
+      if (!workbook.SheetNames || !workbook.SheetNames.length) {
+        toast('A planilha parece estar vazia.', 'warning');
+        return;
+      }
+
+      const sheetName = workbook.SheetNames[0];
+      const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '' });
+
+      if (!rawRows || rawRows.length < 2) {
+        toast('A planilha possui menos de 2 linhas.', 'warning');
+        return;
+      }
+
+      // 1. Verifica se é formato lado a lado (ex: planilhas de evento com MATERIAL em uma coluna e INSUMOS em outra)
+      let headerRow = -1;
+      let isSideBySide = false;
+      let colMat = -1, colIns = -1, colMatQty = -1, colInsQty = -1;
+      let colName = -1, colUnit = -1, colPrice = -1, colFactor = -1, colUnitCost = -1;
+
+      for (let r = 0; r < Math.min(rawRows.length, 15); r++) {
+        const row = (rawRows[r] || []).map(normalizeExcelText);
+        const mIdx = row.findIndex(c => c === 'material' || c === 'materiais' || c === 'equipamento' || c === 'equipamentos');
+        const iIdx = row.findIndex(c => c === 'insumo' || c === 'insumos');
+        if (mIdx >= 0 && iIdx >= 0 && mIdx !== iIdx) {
+          headerRow = r;
+          isSideBySide = true;
+          colMat = mIdx;
+          colIns = iIdx;
+          colMatQty = row.findIndex((c, idx) => idx > mIdx && (c === 'quantidade' || c === 'qtd' || c === 'quant'));
+          colInsQty = row.findIndex((c, idx) => idx > iIdx && (c === 'quantidade' || c === 'qtd' || c === 'quant'));
+          break;
+        }
+      }
+
+      // 2. Se não for lado a lado, procura tabela única (ex: AJUSTE MATHEUS com colunas MATERIAL, Unidade, Preço de Compra, Fator de Correção)
+      if (!isSideBySide) {
+        for (let r = 0; r < Math.min(rawRows.length, 15); r++) {
+          const row = (rawRows[r] || []).map(normalizeExcelText);
+          const hasName = row.some(c => c === 'material' || c === 'insumo' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
+          if (hasName) {
+            headerRow = r;
+            colName = row.findIndex(c => c === 'material' || c === 'insumo' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
+            colUnit = row.findIndex(c => c.includes('unidade') || c === 'un' || c === 'medida' || c === 'und');
+            colPrice = row.findIndex(c => c.includes('compra') || (c.includes('preco') && !c.includes('unitario')));
+            colFactor = row.findIndex(c => c.includes('fator') || c.includes('correcao') || c.includes('fator de correcao'));
+            colUnitCost = row.findIndex(c => c.includes('unitario') || c.includes('unit'));
+            break;
+          }
+        }
+      }
+
+      if (headerRow === -1 || (!isSideBySide && colName === -1)) {
+        toast('Não foi possível identificar as colunas de itens na planilha.', 'warning');
+        return;
+      }
+
+      inventoryParsedRows = [];
+      const seenKeys = new Set();
+
+      const addItem = (rawName, category, unit, purchasePrice, factor, unitPrice) => {
+        if (!rawName || rawName.toUpperCase().startsWith('TOTAL') || isExcelMetaLabel(rawName)) return;
+        const cleanName = normalizeExcelText(rawName);
+        if (!cleanName || seenKeys.has(cleanName)) return;
+        seenKeys.add(cleanName);
+
+        const existing = (typeof items !== 'undefined' && Array.isArray(items))
+          ? items.find(i => normalizeExcelText(i.name) === cleanName)
+          : null;
+
+        inventoryParsedRows.push({
+          name: rawName,
+          category,
+          unit: unit || 'un',
+          purchasePrice: Number(purchasePrice) || 0,
+          factor: Number(factor) || 1,
+          unitPrice: Number(Number(unitPrice || 0).toFixed(4)),
+          isExisting: !!existing,
+          existingId: existing ? existing.id : null,
+          existingItem: existing || null,
+          selected: true
+        });
+      };
+
+      if (isSideBySide) {
+        // Extrai Materiais (Equipamentos) e Insumos lado a lado
+        for (let r = headerRow + 1; r < rawRows.length; r++) {
+          const row = rawRows[r] || [];
+          const matName = String(row[colMat] || '').trim();
+          if (matName) {
+            addItem(matName, 'Equipamentos', 'un', 0, 1, 0);
+          }
+          const insName = String(row[colIns] || '').trim();
+          if (insName) {
+            addItem(insName, 'Insumos', 'un', 0, 1, 0);
+          }
+        }
+      } else {
+        // Tabela única com fatores de correção e preços
+        for (let r = headerRow + 1; r < rawRows.length; r++) {
+          const row = rawRows[r] || [];
+          const rawName = String(row[colName] || '').trim();
+          if (!rawName || rawName.toUpperCase().startsWith('TOTAL') || isExcelMetaLabel(rawName)) continue;
+
+          let rawUnit = colUnit >= 0 ? String(row[colUnit] || '').trim() : 'un';
+          let unit = 'un';
+          const uNorm = rawUnit.toLowerCase();
+          if (uNorm === 'kg' || uNorm === 'quilo') unit = 'kg';
+          else if (uNorm === 'g' || uNorm === 'grama' || uNorm === 'gramas') unit = 'g';
+          else if (uNorm === 'l' || uNorm === 'litro' || uNorm === 'litros') unit = 'L';
+          else if (uNorm === 'ml' || uNorm === 'mililitro' || uNorm === 'mililitros') unit = 'ml';
+          else unit = 'un';
+
+          const purchasePrice = colPrice >= 0 ? parseExcelNumber(row[colPrice]) : 0;
+          const factor = colFactor >= 0 ? (parseExcelNumber(row[colFactor]) || 1) : 1;
+          let unitPrice = colUnitCost >= 0 ? parseExcelNumber(row[colUnitCost]) : 0;
+          if (unitPrice <= 0 && factor > 0 && purchasePrice > 0) {
+            unitPrice = purchasePrice / factor;
+          }
+
+          // Detecção inteligente de categoria (Equipamentos vs Insumos)
+          const category = detectInventoryItemCategory(rawName);
+          addItem(rawName, category, unit, purchasePrice, factor, unitPrice);
+        }
+      }
+
+      if (!inventoryParsedRows.length) {
+        toast('Nenhum item válido encontrado nas linhas da planilha.', 'warning');
+        return;
+      }
+
+      renderInventoryPreviewTable();
+
+      const parsedSection = document.getElementById('inventory-excel-parsed-section');
+      if (parsedSection) parsedSection.style.display = 'block';
+
+      const importBtn = document.getElementById('inventory-excel-import-btn');
+      if (importBtn) importBtn.disabled = false;
+
+      const equipCount = inventoryParsedRows.filter(r => r.category === 'Equipamentos').length;
+      const insumoCount = inventoryParsedRows.filter(r => r.category !== 'Equipamentos').length;
+      toast(`Planilha lida com sucesso: ${equipCount} equipamentos e ${insumoCount} insumos identificados!`, 'success');
+    } catch(err) {
+      console.error('[estoque-me] Erro ao ler Excel de estoque:', err);
+      toast('Erro ao processar planilha: ' + err.message, 'error');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderInventoryPreviewTable() {
+  const tbody = document.getElementById('inventory-excel-preview-tbody');
+  const totalBadge = document.getElementById('inv-excel-total-badge');
+  const equipBadge = document.getElementById('inv-excel-equip-badge');
+  const insumosBadge = document.getElementById('inv-excel-insumos-badge');
+  const newBadge = document.getElementById('inv-excel-new-badge');
+  const updateBadge = document.getElementById('inv-excel-update-badge');
+  const importBtn = document.getElementById('inventory-excel-import-btn');
+
+  const selectedCount = inventoryParsedRows.filter(r => r.selected).length;
+  const newCount = inventoryParsedRows.filter(r => !r.isExisting).length;
+  const updateCount = inventoryParsedRows.filter(r => r.isExisting).length;
+  const equipCount = inventoryParsedRows.filter(r => r.category === 'Equipamentos').length;
+  const insumoCount = inventoryParsedRows.filter(r => r.category !== 'Equipamentos').length;
+
+  if (totalBadge) totalBadge.textContent = `${inventoryParsedRows.length}`;
+  if (equipBadge) equipBadge.textContent = `${equipCount}`;
+  if (insumosBadge) insumosBadge.textContent = `${insumoCount}`;
+  if (newBadge) newBadge.textContent = `${newCount} novos`;
+  if (updateBadge) updateBadge.textContent = `${updateCount} a atualizar`;
+
+  if (importBtn) {
+    importBtn.disabled = selectedCount === 0;
+    importBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg> Confirmar e Salvar (${selectedCount} selecionados)`;
+  }
+
+  if (!tbody) return;
+
+  const displayRows = inventoryParsedRows
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => {
+      if (inventoryPreviewFilter === 'Equipamentos') return item.category === 'Equipamentos';
+      if (inventoryPreviewFilter === 'Insumos') return item.category !== 'Equipamentos';
+      return true;
+    });
+
+  if (!displayRows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell" style="padding:24px; text-align:center; color:var(--text-muted);">Nenhum item nesta categoria.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = displayRows.map(({ item, idx }) => {
+    const statusBadge = item.isExisting
+      ? `<span class="badge" style="background:rgba(59,130,246,0.15); color:#2563eb; font-weight:700;">Atualizar</span>`
+      : `<span class="badge" style="background:rgba(34,197,94,0.15); color:#16a34a; font-weight:700;">Novo</span>`;
+
+    const isEquip = item.category === 'Equipamentos';
+    const catSelect = `
+      <select onchange="changeInventoryPreviewCategory(${idx}, this.value)" style="padding:3px 8px; font-size:0.78rem; font-weight:700; border-radius:6px; cursor:pointer; background:${isEquip ? 'rgba(217,119,6,0.12)' : 'rgba(16,185,129,0.12)'}; color:${isEquip ? '#d97706' : '#059669'}; border:1px solid ${isEquip ? 'rgba(217,119,6,0.3)' : 'rgba(16,185,129,0.3)'};">
+        <option value="Equipamentos" ${isEquip ? 'selected' : ''}>Equipamentos</option>
+        <option value="Insumos" ${!isEquip ? 'selected' : ''}>Insumos</option>
+      </select>
+    `;
+
+    const formattedUnitCost = item.unitPrice < 1 && item.unitPrice > 0
+      ? `R$ ${item.unitPrice.toFixed(4).replace('.', ',')}`
+      : formatCurrency(item.unitPrice);
+
+    return `
+      <tr style="${item.selected ? '' : 'opacity:0.45; background:var(--cream);'}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleInventoryPreviewRow(${idx}, this.checked)" />
+        </td>
+        <td>
+          <strong style="color:var(--brown-dark);">${esc(item.name)}</strong>
+        </td>
+        <td>
+          ${catSelect}
+        </td>
+        <td>
+          <span class="badge ${isEquip ? 'badge-equip' : 'badge-insumo'}" style="font-size:0.75rem; text-transform:uppercase;">${esc(item.unit)}</span>
+        </td>
+        <td style="text-align:right; font-weight:600;">
+          ${item.purchasePrice > 0 ? formatCurrency(item.purchasePrice) : '—'}
+        </td>
+        <td style="text-align:right; font-weight:700; color:var(--brown-mid);">
+          ${isEquip ? '—' : formatNum(item.factor)}
+        </td>
+        <td style="text-align:right; font-weight:800; color:var(--brown-dark);">
+          ${item.unitPrice > 0 ? `${formattedUnitCost} <span style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">/${esc(item.unit)}</span>` : '—'}
+        </td>
+        <td style="text-align:center;">
+          ${statusBadge}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function toggleInventoryPreviewRow(idx, checked) {
+  if (inventoryParsedRows[idx]) {
+    inventoryParsedRows[idx].selected = checked;
+    renderInventoryPreviewTable();
+  }
+}
+
+function toggleInventoryPreviewSelectAll(checked) {
+  inventoryParsedRows.forEach(r => r.selected = checked);
+  renderInventoryPreviewTable();
+}
+
+async function confirmImportInventoryExcel() {
+  const selected = inventoryParsedRows.filter(r => r.selected);
+  if (!selected.length) {
+    toast('Selecione pelo menos um item para cadastrar.', 'warning');
+    return;
+  }
+
+  const importBtn = document.getElementById('inventory-excel-import-btn');
+  const errorContainer = document.getElementById('inv-excel-error-msg');
+  if (errorContainer) {
+    errorContainer.style.display = 'none';
+    errorContainer.textContent = '';
+  }
+
+  if (importBtn) {
+    importBtn.disabled = true;
+    importBtn.innerHTML = `<div class="btn-spinner" style="display:inline-block; margin-right:8px;"></div> Salvando itens (0/${selected.length})…`;
+  }
+
+  try {
+    const orgId = localStorage.getItem('currentOrgId');
+    if (!orgId) {
+      throw new Error('Organização não selecionada. Faça login novamente para prosseguir.');
+    }
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let failedCount = 0;
+    let lastError = null;
+    let completed = 0;
+
+    // 1. Atualiza imediatamente a memória local de itens para que o usuário veja tudo instantaneamente na tela
+    const nowIso = new Date().toISOString().split('T')[0];
+    selected.forEach(row => {
+      const itemCategory = row.category || 'Insumos';
+      const purchasePrice = Number(row.purchasePrice) || 0;
+      const factor = Number(row.factor) || 1;
+      const unitPrice = Number(row.unitPrice) || (purchasePrice > 0 && factor > 0 ? Number((purchasePrice / factor).toFixed(4)) : 0);
+      const unit = row.unit || 'un';
+
+      const cleanName = normalizeExcelText(row.name);
+      let existing = items.find(i => normalizeExcelText(i.name) === cleanName);
+
+      if (existing) {
+        existing.category = itemCategory;
+        existing.unit = unit;
+        existing.lastPrice = purchasePrice;
+        existing.purchasePrice = purchasePrice;
+        existing.purchaseQty = factor;
+        existing.factor = factor;
+        existing.unitPrice = unitPrice;
+        if (purchasePrice > 0) {
+          existing.priceHistory = existing.priceHistory || [];
+          existing.priceHistory.push({ price: purchasePrice, date: nowIso, source: 'Planilha Excel' });
+        }
+      } else {
+        const localItem = {
+          id: row.existingId || ('item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 7)),
+          name: row.name,
+          category: itemCategory,
+          unit: unit,
+          quantity: 0,
+          minStock: itemCategory === 'Equipamentos' ? 1 : 5,
+          lastPrice: purchasePrice,
+          purchasePrice: purchasePrice,
+          purchaseQty: factor,
+          factor: factor,
+          unitPrice: unitPrice,
+          notes: itemCategory === 'Equipamentos'
+            ? `Equipamento cadastrado via planilha Excel`
+            : `Cadastrado via planilha Excel (Fator: ${factor})`,
+          priceHistory: purchasePrice > 0 ? [{ price: purchasePrice, date: nowIso, source: 'Planilha Excel' }] : []
+        };
+        items.push(localItem);
+      }
+
+      const cleanKey = row.name.toLowerCase().trim();
+      if (typeof SPREADSHEET_CATALOG !== 'undefined') {
+        SPREADSHEET_CATALOG[cleanKey] = {
+          category: itemCategory,
+          purchasePrice: purchasePrice,
+          purchaseQty: factor,
+          purchaseUnit: unit,
+          unitPrice: unitPrice,
+          baseUnit: unit
+        };
+      }
+    });
+
+    // Renderiza o estoque imediatamente com os itens adicionados
+    updateCategoryFilters();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'patrimonio') renderPatrimonio();
+
+    // 2. Persiste no Firestore com concorrência controlada (4 requisições simultâneas)
+    const CONCURRENCY = 4;
+    const tasks = selected.map((row) => async () => {
+      try {
+        const itemCategory = row.category || 'Insumos';
+        const purchasePrice = Number(row.purchasePrice) || 0;
+        const factor = Number(row.factor) || 1;
+        const unitPrice = Number(row.unitPrice) || (purchasePrice > 0 && factor > 0 ? Number((purchasePrice / factor).toFixed(4)) : 0);
+        const unit = row.unit || 'un';
+
+        if (row.isExisting && row.existingId) {
+          const updateData = {
+            category: itemCategory,
+            unit: unit,
+            lastPrice: purchasePrice,
+            purchasePrice: purchasePrice,
+            purchaseQty: factor,
+            factor: factor,
+            unitPrice: unitPrice,
+            notes: itemCategory === 'Equipamentos'
+              ? `Equipamento importado via planilha Excel`
+              : `Fator de Correção: ${factor} | Custo Unitário: R$ ${unitPrice}/${unit}`,
+            updatedAt: serverTimestamp()
+          };
+          await updateDoc(orgDoc('items', row.existingId), updateData);
+          updatedCount++;
+        } else {
+          const priceHistory = purchasePrice > 0 ? [{
+            price: purchasePrice,
+            date: nowIso,
+            source: 'Planilha Excel'
+          }] : [];
+
+          const newItemData = {
+            name: row.name,
+            category: itemCategory,
+            unit: unit,
+            quantity: 0,
+            minStock: itemCategory === 'Equipamentos' ? 1 : 5,
+            lastPrice: purchasePrice,
+            purchasePrice: purchasePrice,
+            purchaseQty: factor,
+            factor: factor,
+            unitPrice: unitPrice,
+            notes: itemCategory === 'Equipamentos'
+              ? `Equipamento cadastrado via planilha Excel`
+              : `Cadastrado via planilha Excel (Fator: ${factor})`,
+            priceHistory: priceHistory,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          };
+
+          const docRef = await addDoc(orgCol('items'), newItemData);
+          const cleanName = normalizeExcelText(row.name);
+          const found = items.find(i => normalizeExcelText(i.name) === cleanName);
+          if (found && docRef?.id) found.id = docRef.id;
+          createdCount++;
+        }
+      } catch (err) {
+        failedCount++;
+        lastError = err;
+        console.error(`[estoque-me] Erro ao salvar item "${row.name}":`, err);
+      } finally {
+        completed++;
+        if (importBtn) {
+          importBtn.innerHTML = `<div class="btn-spinner" style="display:inline-block; margin-right:8px;"></div> Salvando (${completed}/${selected.length})…`;
+        }
+      }
+    });
+
+    for (let i = 0; i < tasks.length; i += CONCURRENCY) {
+      const batch = tasks.slice(i, i + CONCURRENCY);
+      await Promise.all(batch.map(task => task()));
+    }
+
+    if (failedCount > 0 && createdCount === 0 && updatedCount === 0) {
+      throw new Error(`Falha ao salvar no banco de dados (${lastError?.message || 'erro de permissão'}).`);
+    }
+
+    // Sincroniza com o Firestore
+    await loadItems();
+    closeImportInventoryModal();
+
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    if (currentPage === 'patrimonio') renderPatrimonio();
+
+    if (failedCount > 0) {
+      toast(`${createdCount + updatedCount} itens salvos no Estoque (${failedCount} falharam).`, 'warning');
+    } else {
+      toast(`Sucesso! ${createdCount + updatedCount} itens adicionados e organizados no Estoque.`, 'success');
+    }
+  } catch(err) {
+    console.error('[estoque-me] Erro ao salvar itens importados:', err);
+    toast('Erro ao salvar no Estoque: ' + err.message, 'error');
+    if (errorContainer) {
+      errorContainer.style.display = 'block';
+      errorContainer.innerHTML = `<strong>Erro ao salvar:</strong> ${esc(err.message)}`;
+    }
+  } finally {
+    if (importBtn) {
+      importBtn.disabled = false;
+      importBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg> Confirmar e Salvar no Estoque`;
+    }
   }
 }
 
@@ -3789,7 +5010,7 @@ function exportEventsExcel() {
 
     // 1. Resumo de Eventos
     const eventsData = [
-      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Local / Endereço', 'Estação / Ponto', 'Responsável', 'Qtd. Itens', 'Custo Total Estimado (R$)', 'Observações']
+      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Local / Endereço', 'Estação / Ponto', 'Responsável', 'Convidados', 'Qtd. Insumos', 'Custo Total Consumido (R$)', 'Observações']
     ];
     events.forEach(ev => {
       const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
@@ -3801,6 +5022,7 @@ function exportEventsExcel() {
         ev.location || '',
         ev.station || '',
         ev.responsible || '',
+        ev.guests || '',
         (ev.items || []).length,
         totalCost ? Number(totalCost.toFixed(2)) : 0,
         ev.notes || ''
@@ -3809,14 +5031,16 @@ function exportEventsExcel() {
     const wsEvents = XLSX.utils.aoa_to_sheet(eventsData);
     XLSX.utils.book_append_sheet(wb, wsEvents, 'Eventos');
 
-    // 2. Itens e Consumo Detalhado de Todos os Eventos
+    // 2. Itens e Consumo Detalhado (High Fidelity)
     const itemsData = [
-      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Material / Insumo', 'Categoria', 'Unidade', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário [=Preço/Fator]', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo Total R$']
+      ['ID Evento', 'Nome do Evento', 'Data', 'Tipo', 'Insumo / Material', 'Categoria', 'Unidade', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo Total R$']
     ];
     events.forEach(ev => {
       (ev.items || []).forEach(it => {
         const catItem = items.find(i => i.id === it.itemId);
         const matName = catItem?.name || it.itemName || 'Item';
+        const isEquip = (catItem?.category || it.category || '').toLowerCase() === 'equipamentos';
+
         const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
         const levada = it.qtyRaw ?? it.quantity ?? 0;
         const voltou = it.returnedRaw ?? it.returned ?? 0;
@@ -3827,9 +5051,9 @@ function exportEventsExcel() {
           ev.id || '',
           ev.name || '',
           formatDate(ev.date) || '',
-          statusLabel(ev.status) || '',
+          isEquip ? 'Equipamento' : 'Insumo',
           matName,
-          catItem?.category || it.category || '',
+          catItem?.category || it.category || 'Insumos',
           it.purchaseUnit || catItem?.unit || 'un',
           it.purchasePrice ? Number(it.purchasePrice.toFixed(2)) : '',
           it.purchaseQty ? Number(it.purchaseQty) : '',
@@ -3842,69 +5066,67 @@ function exportEventsExcel() {
       });
     });
     const wsItems = XLSX.utils.aoa_to_sheet(itemsData);
-    XLSX.utils.book_append_sheet(wb, wsItems, 'Materiais e Consumo');
-
-    // 3. Catálogo de Materiais e Fatores de Correção
-    const catalogData = [
-      ['Material', 'Unidade de Medida', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário [=C/D]']
-    ];
-    for (const [key, val] of Object.entries(SPREADSHEET_CATALOG)) {
-      catalogData.push([
-        key.toUpperCase(),
-        val.purchaseUnit || val.baseUnit || 'un',
-        val.purchasePrice ? Number(val.purchasePrice.toFixed(2)) : 0,
-        val.purchaseQty ? Number(val.purchaseQty) : 1,
-        val.unitPrice ? Number(val.unitPrice.toFixed(6)) : 0
-      ]);
-    }
-    const wsCatalog = XLSX.utils.aoa_to_sheet(catalogData);
-    XLSX.utils.book_append_sheet(wb, wsCatalog, 'Tabela Fatores');
+    XLSX.utils.book_append_sheet(wb, wsItems, 'Insumos e Consumo');
 
     const todayStr = new Date().toISOString().split('T')[0];
     XLSX.writeFile(wb, `Relatorio_Eventos_Estoque_${todayStr}.xlsx`);
-    toast('Relatório Excel gerado com sucesso!', 'success');
+    toast('Relatório Excel exportado com sucesso!', 'success');
   } catch(err) {
     console.error('[estoque-me] erro ao exportar excel:', err);
     toast('Erro ao exportar Excel: ' + err.message, 'error');
   }
 }
 
+// Exportar evento individual no formato oficial da empresa (LISTA DE MONTAGEM DE EVENTOS)
 function exportSingleEventExcel(eventId) {
   const ev = events.find(e => e.id === eventId);
-  if (!ev) return;
-  if (!window.XLSX) {
-    toast('Biblioteca Excel (SheetJS) não carregada.', 'error');
+  if (!ev) {
+    toast('Evento não encontrado.', 'error');
     return;
   }
   try {
     const wb = XLSX.utils.book_new();
+
+    // 1. Header (Official Format - First 12 rows)
     const rows = [
-      ['RELATÓRIO DE EVENTO — ESTOQUE ITINERANTE'],
-      ['Nome do Evento:', ev.name || '—'],
+      ['LISTA DE MONTAGEM DE EVENTOS — KAFÉ ITINERANTE'],
+      ['Evento:', ev.name || '—'],
       ['Data:', formatDate(ev.date) || '—'],
-      ['Status:', statusLabel(ev.status) || '—'],
       ['Responsável:', ev.responsible || '—'],
       ['Local:', ev.location || '—'],
       ['Estação:', ev.station || '—'],
+      ['Convidados:', ev.guests || '—'],
       ['Observações:', ev.notes || '—'],
-      [],
-      ['ITENS LEVADOS E CONSUMO:'],
-      ['Material / Insumo', 'Categoria', 'Unidade', 'Preço de Compra (R$)', 'Fator de Correção', 'R$ Unitário', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo Total (R$)']
+      [], [], [], [] // Padding to row 12
     ];
 
-    let totalCusto = 0;
+    // 2. Table Headers (Row 13)
+    const equipCols = ['Material', 'Categoria', 'Unidade', 'Preço Compra (R$)', 'Fator', 'R$ Unitário', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo (R$)'];
+    const insumoCols = ['Material', 'Categoria', 'Unidade', 'Preço Compra (R$)', 'Fator', 'R$ Unitário', 'Qtd. Levada', 'Qtd. Voltou', 'Qtd. Consumida', 'Custo (R$)'];
+
+    const headerRow = [
+      ...equipCols,
+      '', // Column K (separator)
+      ...insumoCols
+    ];
+    rows.push(headerRow);
+
+    // 3. Split items into Equipamentos and Insumos
+    const equipList = [];
+    const insumoList = [];
+
     (ev.items || []).forEach(it => {
       const catItem = items.find(i => i.id === it.itemId);
-      const matName = catItem?.name || it.itemName || 'Item';
+      const isEquip = (catItem?.category || it.category || '').toLowerCase() === 'equipamentos';
+
       const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
       const levada = it.qtyRaw ?? it.quantity ?? 0;
       const voltou = it.returnedRaw ?? it.returned ?? 0;
       const consumido = Math.max(0, levada - voltou);
       const custo = it.totalCost || (uPrice ? (consumido * uPrice) : 0);
-      totalCusto += (custo || 0);
 
-      rows.push([
-        matName,
+      const rowData = [
+        catItem?.name || it.itemName || 'Item',
         catItem?.category || it.category || '',
         it.purchaseUnit || catItem?.unit || 'un',
         it.purchasePrice ? Number(it.purchasePrice.toFixed(2)) : '',
@@ -3914,11 +5136,29 @@ function exportSingleEventExcel(eventId) {
         Number(voltou),
         Number(consumido),
         custo ? Number(custo.toFixed(2)) : 0
-      ]);
+      ];
+
+      if (isEquip) equipList.push(rowData);
+      else insumoList.push(rowData);
     });
 
+    // 4. Fill parallel tables
+    const maxRows = Math.max(equipList.length, insumoList.length);
+    let totalCustoGeral = 0;
+
+    for (let i = 0; i < maxRows; i++) {
+      const eRow = equipList[i] || Array(10).fill('');
+      const iRow = insumoList[i] || Array(10).fill('');
+
+      // Sum cost from both lists
+      totalCustoGeral += (Number(eRow[9]) || 0) + (Number(iRow[9]) || 0);
+
+      rows.push([...eRow, '', ...iRow]);
+    }
+
+    // 5. Footer
     rows.push([]);
-    rows.push(['', '', '', '', '', '', '', '', 'CUSTO TOTAL DO EVENTO (R$):', Number(totalCusto.toFixed(2))]);
+    rows.push(['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'CUSTO TOTAL EVENTO (R$):', Number(totalCustoGeral.toFixed(2))]);
 
     const ws = XLSX.utils.aoa_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, 'Evento');
@@ -3933,7 +5173,287 @@ function exportSingleEventExcel(eventId) {
 }
 
 
+// ── I.A. Chat (​OpenAI gpt-4o-mini) ────────────────────────────────────
+
+const aiChatHistory = []; // { role: 'user'|'assistant', content: string }
+
+function getAiApiKey() {
+  // Prioridade: ai-config.js (window.AI_API_KEY) > localStorage
+  return (window.AI_API_KEY || '').trim() || (localStorage.getItem('ai-api-key') || '').trim();
+}
+
+function saveAiApiKey() {
+  const input = document.getElementById('ai-api-key-input');
+  const key = input?.value?.trim();
+  if (!key) { toast('Insira a chave da API.', 'warning'); return; }
+  localStorage.setItem('ai-api-key', key);
+  if (input) input.value = '';
+  toast('Chave salva com sucesso!', 'success');
+}
+window.saveAiApiKey = saveAiApiKey;
+
+function renderAiPage() {
+  // Populate event selector
+  const sel = document.getElementById('ai-event-select');
+  if (sel) {
+    const savedVal = sel.value;
+    sel.innerHTML = '<option value="">Evento para contexto (opcional)</option>' +
+      events.map(e => `<option value="${e.id}" ${e.id === savedVal ? 'selected' : ''}>${esc(e.name)} (${e.date || ''})</option>`).join('');
+  }
+  // Show key hint if no key configured
+  const hasKey = !!getAiApiKey();
+  const keyInput = document.getElementById('ai-api-key-input');
+  if (keyInput && hasKey) keyInput.placeholder = 'Chave salva — cole nova para substituir';
+}
+window.renderAiPage = renderAiPage;
+
+function appendAiMessage(role, content, isLoading = false) {
+  const container = document.getElementById('ai-chat-messages');
+  if (!container) return null;
+  const div = document.createElement('div');
+  div.className = `ai-msg ai-msg-${role}${isLoading ? ' ai-msg-loading' : ''}`;
+  if (isLoading) {
+    div.innerHTML = '<span class="ai-typing-dot"></span><span class="ai-typing-dot"></span><span class="ai-typing-dot"></span>';
+  } else {
+    div.innerHTML = `<p>${content.replace(/\n/g, '<br>')}</p>`;
+  }
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+  return div;
+}
+
+async function sendAiMessage(customPrompt) {
+  const apiKey = getAiApiKey();
+  if (!apiKey) {
+    toast('Configure sua chave OpenAI acima ou em ai-config.js.', 'warning');
+    return;
+  }
+
+  const input = document.getElementById('ai-chat-input');
+  const sendBtn = document.getElementById('ai-send-btn');
+  const userText = customPrompt || input?.value?.trim();
+  if (!userText) return;
+
+  if (input && !customPrompt) input.value = '';
+  if (sendBtn) sendBtn.disabled = true;
+
+  // Build context from selected event
+  const eventId = document.getElementById('ai-event-select')?.value;
+  const ev = eventId ? events.find(e => e.id === eventId) : null;
+  let systemContext = 'Você é um assistente especialista em gestão de estoques para eventos de café e gastronomia. Responda de forma clara, objetiva e em português do Brasil.';
+
+  if (ev) {
+    const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
+    systemContext += `\n\nContexto do evento selecionado: ${ev.name}, data: ${ev.date}, convidados: ${ev.guests}.`;
+    systemContext += `\nCusto total: R$ ${totalCost.toFixed(2)}.`;
+    systemContext += `\nItens: ${JSON.stringify((ev.items || []).slice(0, 30))}.`;
+  }
+
+  const stockSummary = items.slice(0, 30).map(i => `${i.name}: ${i.quantity}${i.unit}, min:${i.minStock}`).join('; ');
+  systemContext += `\n\nEstoque atual (amostra): ${stockSummary}.`;
+
+  // Append user message to UI and history
+  appendAiMessage('user', userText);
+  aiChatHistory.push({ role: 'user', content: userText });
+
+  // Show typing indicator
+  const loadingEl = appendAiMessage('assistant', '', true);
+
+  try {
+    const messages = [
+      { role: 'system', content: systemContext },
+      ...aiChatHistory.slice(-10) // keep last 10 messages for context
+    ];
+
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages,
+        temperature: 0.7,
+        max_tokens: 1000
+      })
+    });
+
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message);
+
+    const reply = data.choices[0].message.content;
+    aiChatHistory.push({ role: 'assistant', content: reply });
+
+    // Replace loading indicator with actual response
+    if (loadingEl) {
+      loadingEl.classList.remove('ai-msg-loading');
+      loadingEl.innerHTML = `<p>${reply.replace(/\n/g, '<br>')}</p>`;
+      const container = document.getElementById('ai-chat-messages');
+      if (container) container.scrollTop = container.scrollHeight;
+    }
+  } catch (err) {
+    console.error('[estoque-me] erro IA:', err);
+    if (loadingEl) {
+      loadingEl.classList.remove('ai-msg-loading');
+      loadingEl.innerHTML = `<p style="color:var(--red, #ef4444);">Erro: ${err.message}</p>`;
+    }
+    toast('Erro na I.A.: ' + err.message, 'error');
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+    if (input) input.focus();
+  }
+}
+window.sendAiMessage = sendAiMessage;
+
+async function sendAiQuickPrompt(type) {
+  const eventId = document.getElementById('ai-event-select')?.value;
+  const ev = eventId ? events.find(e => e.id === eventId) : null;
+
+  const prompts = {
+    profitability: ev
+      ? `Analise a rentabilidade do evento "${ev.name}". Calcule o custo por convidado, identifique os itens mais caros e sugira como melhorar a margem.`
+      : 'Analise a rentabilidade geral dos eventos registrados no sistema.',
+    shopping_list: ev
+      ? `Com base no consumo do evento "${ev.name}", gere uma lista de compras otimizada para o próximo evento de tamanho similar.`
+      : 'Gere uma lista de compras baseada no estoque atual e nos consumos recentes.',
+    waste_detection: ev
+      ? `Identifique desperdícios no evento "${ev.name}". Analise a diferença entre quantidade levada e consumida, e recomende reduções.`
+      : 'Analise o estoque atual e identifique itens que provavelmente estão sendo desperdiçados.',
+    executive_report: ev
+      ? `Gere um relatório executivo profissional do evento "${ev.name}" para enviar ao cliente contratante.`
+      : 'Gere um relatório executivo geral do estoque e dos últimos eventos.'
+  };
+
+  const prompt = prompts[type];
+  if (!prompt) return;
+  await sendAiMessage(prompt);
+}
+window.sendAiQuickPrompt = sendAiQuickPrompt;
+
+// Legacy compat — dashboard button "Gerar Análise" still works
+function sendCurrentReportToGroq() {
+  navigate('ai');
+  setTimeout(() => sendAiQuickPrompt('executive_report'), 300);
+}
+window.sendCurrentReportToGroq = sendCurrentReportToGroq;
+
+// Old groq functions kept as stubs to avoid ReferenceError from existing HTML
+function saveGroqApiKey() { saveAiApiKey(); }
+function triggerGroqPrompt(type) { sendAiQuickPrompt(type); }
+function triggerGroqCustomPrompt() {
+  const v = document.getElementById('groq-custom-prompt')?.value?.trim();
+  if (v) sendAiMessage(v);
+}
+function copyGroqResponse() {
+  const box = document.getElementById('groq-ai-response');
+  if (box) navigator.clipboard.writeText(box.innerText).then(() => toast('Copiado!', 'success'));
+}
+window.saveGroqApiKey = saveGroqApiKey;
+window.triggerGroqPrompt = triggerGroqPrompt;
+window.triggerGroqCustomPrompt = triggerGroqCustomPrompt;
+window.copyGroqResponse = copyGroqResponse;
+
+async function renderDashEventReport(eventId) {
+  const container = document.getElementById('dash-event-report-container');
+  if (!container) return;
+  if (!eventId) {
+    container.innerHTML = `
+      <div class="empty-msg" style="padding:40px 20px; text-align:center;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--border)" stroke-width="1.5" width="48" height="48" style="margin-bottom:12px;"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <p style="font-weight:600; color:var(--text-muted); margin:0;">Selecione um evento no menu acima para carregar o relatório de fechamento.</p>
+      </div>`;
+    return;
+  }
+
+  const ev = events.find(e => e.id === eventId);
+  if (!ev) {
+    container.innerHTML = '<p class="empty-msg">Evento não encontrado.</p>';
+    return;
+  }
+
+  let totalCost = 0;
+  const itemsRows = (ev.items || []).map(it => {
+    const catItem = items.find(i => i.id === it.itemId);
+    const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
+    const levada = it.qtyRaw ?? it.quantity ?? 0;
+    const voltou = it.returnedRaw ?? it.returned ?? 0;
+    const consumido = Math.max(0, levada - voltou);
+    const custo = it.totalCost || (uPrice ? (consumido * uPrice) : 0);
+    totalCost += (custo || 0);
+
+    return `
+      <tr>
+        <td><strong>${esc(catItem?.name || it.itemName || 'Item')}</strong></td>
+        <td>${esc(catItem?.category || it.category || '—')}</td>
+        <td>${formatNum(levada)} ${esc(it.purchaseUnit || catItem?.unit || 'un')}</td>
+        <td>${formatNum(voltou)} ${esc(it.purchaseUnit || catItem?.unit || 'un')}</td>
+        <td style="font-weight:600; color:var(--brown-dark);">${formatNum(consumido)}</td>
+        <td>${uPrice ? formatCurrency(uPrice) : '—'}</td>
+        <td>${formatCurrency(custo)}</td>
+      </tr>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="event-report-content">
+      <div class="report-summary-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:24px;">
+        <div class="stat-card-sm">
+          <span class="stat-label">Evento</span>
+          <span class="stat-value">${esc(ev.name)}</span>
+        </div>
+        <div class="stat-card-sm">
+          <span class="stat-label">Data</span>
+          <span class="stat-value">${formatDate(ev.date)}</span>
+        </div>
+        <div class="stat-card-sm">
+          <span class="stat-label">Responsável</span>
+          <span class="stat-value">${esc(ev.responsible || '—')}</span>
+        </div>
+        <div class="stat-card-sm">
+          <span class="stat-label">Custo Total</span>
+          <span class="stat-value" style="color:var(--brown-dark); font-weight:700;">${formatCurrency(totalCost)}</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Categoria</th>
+              <th>Levado</th>
+              <th>Retornado</th>
+              <th>Consumo Real</th>
+              <th>Preço Unit.</th>
+              <th>Custo Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemsRows || '<tr><td colspan="7" class="empty-cell">Nenhum item registrado para este evento.</td></tr>'}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="6" style="text-align:right; font-weight:700; padding:12px;">CUSTO TOTAL DO EVENTO:</td>
+              <td style="font-weight:800; color:var(--brown-dark); font-size:1.1rem;">${formatCurrency(totalCost)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>`;
+}
+
+function exportCurrentEventReportExcel() {
+  const eventId = document.getElementById('dash-report-event-select')?.value;
+  if (!eventId) {
+    toast('Selecione um evento primeiro.', 'warning');
+    return;
+  }
+  exportSingleEventExcel(eventId);
+}
+
 function renderEvents() {
+
+
   const isAdm = localStorage.getItem('userRole') === 'admin';
   const canManageEvents = isAdm || hasPermission('events_manage');
   const statusFilter = document.getElementById('event-status-filter')?.value || '';
@@ -3950,7 +5470,7 @@ function renderEvents() {
     });
     const currentVal = tagSelect.value;
     tagSelect.innerHTML = `<option value="">Todas as etiquetas</option>` +
-      Array.from(allTags.values()).map(t => `<option value="${esc(t.name)}" ${currentVal === t.name ? 'selected' : ''}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2.83 13.41"/></svg> ${esc(t.name)}</option>`).join('');
+      Array.from(allTags.values()).map(t => `<option value="${esc(t.name)}" ${currentVal === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
   }
 
   // Update member filter dropdown options
@@ -3958,7 +5478,7 @@ function renderEvents() {
   if (memberSelect) {
     const currentMemVal = memberSelect.value;
     memberSelect.innerHTML = `<option value="">Todos os membros</option>` +
-      organizationMembers.map(m => `<option value="${esc(m.name)}" ${currentMemVal === m.name ? 'selected' : ''}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${esc(m.name)}</option>`).join('');
+      organizationMembers.map(m => `<option value="${esc(m.name)}" ${currentMemVal === m.name ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   }
 
   let filtered = events.filter(e => {
@@ -4024,8 +5544,7 @@ function renderEvents() {
     const attachCount = (ev.attachments || []).length;
 
     return `
-      <div class="event-card event-tilt-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}" data-tilt-card>
-        <div class="event-tilt-circle" aria-hidden="true"></div>
+      <div class="event-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''}">
         ${coverHtml}
         <div class="event-card-body">
           <div class="event-card-header">
@@ -4072,47 +5591,7 @@ function renderEvents() {
     `;
   }).join('');
 
-  initEventTiltCards();
   updateBatchActionBar();
-}
-
-function initEventTiltCards() {
-  const cards = document.querySelectorAll('[data-tilt-card]');
-  if (!cards.length) return;
-
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const coarsePointer = window.matchMedia('(hover: none), (pointer: coarse)').matches;
-  if (reduceMotion || coarsePointer) return;
-
-  cards.forEach(card => {
-    if (card.dataset.tiltReady === 'true') return;
-    card.dataset.tiltReady = 'true';
-
-    const reset = () => {
-      card.style.setProperty('--tilt-rx', '0deg');
-      card.style.setProperty('--tilt-ry', '0deg');
-      card.style.setProperty('--tilt-scale', '1');
-      card.classList.remove('is-tilting');
-    };
-
-    card.addEventListener('pointermove', event => {
-      const rect = card.getBoundingClientRect();
-      const x = (event.clientX - rect.left) / rect.width;
-      const y = (event.clientY - rect.top) / rect.height;
-      const rotateY = (x - 0.5) * 11;
-      const rotateX = (0.5 - y) * 11;
-
-      card.style.setProperty('--tilt-rx', `${rotateX.toFixed(2)}deg`);
-      card.style.setProperty('--tilt-ry', `${rotateY.toFixed(2)}deg`);
-      card.style.setProperty('--tilt-scale', '1.035');
-      card.style.setProperty('--spot-x', `${(x * 100).toFixed(1)}%`);
-      card.style.setProperty('--spot-y', `${(y * 100).toFixed(1)}%`);
-      card.classList.add('is-tilting');
-    }, { passive: true });
-
-    card.addEventListener('pointerleave', reset);
-    card.addEventListener('blur', reset, true);
-  });
 }
 
 // ── Batch Event Close ──────────────────────────────────────
@@ -4514,7 +5993,7 @@ function viewEventDetail(id) {
         <td>
           <strong>${esc(ei.item?.name || ei.itemName || '—')}</strong>
           ${ei.category ? `<br><small style="color:var(--text-muted);">${esc(ei.category)}</small>` : ''}
-          ${ei.hasReturned === true ? `<div style="margin-top:4px;"><span class="badge badge-ok" style="font-size:0.72rem; padding:2px 6px; border-radius:4px;">✓ Sobrou p/ retorno</span></div>` : (ei.hasReturned === false ? `<div style="margin-top:4px;"><span class="badge" style="font-size:0.72rem; padding:2px 6px; border-radius:4px; background:var(--border-light); color:var(--text-muted);">Acabou no evento</span></div>` : '')}
+          ${ei.hasReturned === true ? `<div style="margin-top:4px;"><span class="badge badge-ok" style="font-size:0.72rem; padding:2px 6px; border-radius:4px;"> Sobrou p/ retorno</span></div>` : (ei.hasReturned === false ? `<div style="margin-top:4px;"><span class="badge" style="font-size:0.72rem; padding:2px 6px; border-radius:4px; background:var(--border-light); color:var(--text-muted);">Acabou no evento</span></div>` : '')}
         </td>
         <td>
           <strong>${formatNum(qtyTookRaw)} ${esc(qtyTookUnit)}</strong>
@@ -4815,8 +6294,56 @@ function updateOrganizationStats() {
   }
 }
 
-function renderOrganizationMembers() {
+async function saveOrganizationDisplayName() {
+  const input = document.getElementById('org-display-name-input');
+  if (!input) return;
+  const newName = input.value.trim();
+  if (!newName) {
+    toast('Por favor, insira um nome para a organização.', 'warning');
+    return;
+  }
+
+  try {
+    const orgId = localStorage.getItem('currentOrgId');
+    if (!orgId) throw new Error('Organização não selecionada.');
+
+    await updateDoc(orgDoc('organizations', orgId), {
+      displayName: newName,
+      updatedAt: serverTimestamp()
+    });
+
+    // Atualiza o label no menu lateral imediatamente
+    const labelEl = document.getElementById('nav-org-label');
+    if (labelEl) labelEl.textContent = newName;
+
+    toast('Nome da organização atualizado com sucesso!', 'success');
+  } catch (err) {
+    console.error('[estoque-me] erro ao salvar nome da org:', err);
+    toast('Erro ao salvar nome: ' + err.message, 'error');
+  }
+}
+
+async function loadOrganizationDisplayName() {
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) return;
+  try {
+    const orgDocSnap = await getDoc(doc(db, 'organizations', orgId));
+    if (orgDocSnap.exists()) {
+      const data = orgDocSnap.data();
+      const displayName = data.displayName || 'Organização';
+      const labelEl = document.getElementById('nav-org-label');
+      if (labelEl) labelEl.textContent = displayName;
+      const inputEl = document.getElementById('org-display-name-input');
+      if (inputEl) inputEl.value = displayName;
+    }
+  } catch (err) {
+    console.warn('[estoque-me] erro ao carregar nome da org:', err);
+  }
+}
+
+async function renderOrganizationMembers() {
   updateOrganizationStats();
+
   const search = (document.getElementById('member-search')?.value || '').toLowerCase().trim();
   const roleFilter = document.getElementById('member-role-filter')?.value || '';
 
@@ -4908,7 +6435,7 @@ function renderOrganizationMembers() {
             </button>
             ${m.role !== 'admin' || organizationMembers.filter(x => x.role === 'admin').length > 1 ? `
               <button class="btn btn-ghost btn-xs danger" style="color:var(--alert-red);" onclick="deleteMember('${m.id}')" title="Remover da Organização">
-                ✕
+                
               </button>
             ` : ''}
           </div>
