@@ -5280,11 +5280,15 @@ function renderAiPage() {
     sel.innerHTML = '<option value="">Evento para contexto (opcional)</option>' +
       events.map(e => `<option value="${e.id}" ${e.id === savedVal ? 'selected' : ''}>${esc(e.name)} (${e.date || ''})</option>`).join('');
   }
-  // Show key hint if key configured
+  // Show key hint if key configured or server default
   const key = getAiApiKey();
   const keyInput = document.getElementById('ai-api-key-input');
-  if (keyInput && key) {
-    keyInput.placeholder = 'Chave ativa — cole nova para substituir';
+  if (keyInput) {
+    if (key) {
+      keyInput.placeholder = 'Chave personalizada ativa — cole para substituir';
+    } else {
+      keyInput.placeholder = 'Servidor conectado (opcional: cole chave própria)';
+    }
   }
 }
 window.renderAiPage = renderAiPage;
@@ -5304,13 +5308,118 @@ function appendAiMessage(role, content, isLoading = false) {
   return div;
 }
 
-async function sendAiMessage(customPrompt) {
-  const apiKey = getAiApiKey();
-  if (!apiKey) {
-    toast('Configure sua chave de I.A. acima ou em ai-config.js.', 'warning');
-    return;
+// ── Funções Centrais de Comunicação com I.A. (Vercel Serverless + Fallback Direto) ──
+async function callDirectAi({ apiKey, messages, model, temperature = 0.7, max_tokens = 1000 }) {
+  const isOpenAi = apiKey.startsWith('sk-');
+  const endpoint = isOpenAi
+    ? 'https://api.openai.com/v1/chat/completions'
+    : 'https://api.groq.com/openai/v1/chat/completions';
+
+  let chosenModel = isOpenAi
+    ? (model && model.startsWith('gpt-') ? model : 'gpt-4o-mini')
+    : (model || 'openai/gpt-oss-120b');
+
+  let res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: chosenModel,
+      messages,
+      temperature,
+      max_tokens
+    })
+  });
+
+  if (!res.ok && !isOpenAi) {
+    const fallbacks = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'groq/compound', 'qwen/qwen3.6-27b']
+      .filter(m => m !== chosenModel);
+    for (const fbModel of fallbacks) {
+      try {
+        const fbRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: fbModel,
+            messages,
+            temperature,
+            max_tokens
+          })
+        });
+        if (fbRes.ok) {
+          res = fbRes;
+          break;
+        }
+      } catch (fbErr) {
+        console.warn('[estoque-me] erro fallback direto:', fbErr);
+      }
+    }
   }
 
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+  return data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
+}
+
+async function requestAiChat({ messages, model, temperature = 0.7, max_tokens = 1000 }) {
+  const localKey = getAiApiKey();
+  const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+
+  // Se estiver em localhost e tiver chave configurada localmente (ai-config.js ou localStorage),
+  // faz chamada direta já que servidores estáticos simples (como serve) não executam /api/ai.
+  if (isLocalHost && localKey) {
+    return await callDirectAi({ apiKey: localKey, messages, model, temperature, max_tokens });
+  }
+
+  // Em produção (Vercel) ou quando não há chave no cliente, chama a função serverless /api/ai
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (localKey) {
+      headers['Authorization'] = `Bearer ${localKey}`;
+    }
+
+    const res = await fetch('/api/ai', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        messages,
+        model,
+        temperature,
+        max_tokens
+      })
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+      return data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
+    }
+
+    // Se /api/ai retornou 404 (ex: ambiente estático local) e temos chave local:
+    if (res.status === 404 && localKey) {
+      console.warn('[estoque-me] /api/ai não disponível neste ambiente. Usando chave local direta...');
+      return await callDirectAi({ apiKey: localKey, messages, model, temperature, max_tokens });
+    }
+
+    const errData = await res.json().catch(() => ({}));
+    const errMsg = errData.error?.message || `Erro ${res.status} ao processar com I.A.`;
+    throw new Error(errMsg);
+  } catch (apiErr) {
+    // Fallback secundário: se tiver chave local e a rota falhou na rede, tenta direto
+    if (localKey && (!apiErr.message || !apiErr.message.includes('servidor'))) {
+      console.warn('[estoque-me] fallback para chamada direta após erro:', apiErr);
+      return await callDirectAi({ apiKey: localKey, messages, model, temperature, max_tokens });
+    }
+    throw apiErr;
+  }
+}
+
+async function sendAiMessage(customPrompt) {
   const input = document.getElementById('ai-chat-input');
   const sendBtn = document.getElementById('ai-send-btn');
   const userText = customPrompt || input?.value?.trim();
@@ -5342,65 +5451,19 @@ async function sendAiMessage(customPrompt) {
   const loadingEl = appendAiMessage('assistant', '', true);
 
   try {
-    const isOpenAi = apiKey.startsWith('sk-');
-    const endpoint = isOpenAi
-      ? 'https://api.openai.com/v1/chat/completions'
-      : 'https://api.groq.com/openai/v1/chat/completions';
-
     const selectedModel = document.getElementById('ai-model-select')?.value;
-    let model = isOpenAi
-      ? 'gpt-4o-mini'
-      : (selectedModel || 'openai/gpt-oss-120b');
-
     const messages = [
       { role: 'system', content: systemContext },
       ...aiChatHistory.slice(-10) // keep last 10 messages for context
     ];
 
-    let res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.7,
-        max_tokens: 1000
-      })
+    const reply = await requestAiChat({
+      messages,
+      model: selectedModel || 'openai/gpt-oss-120b',
+      temperature: 0.7,
+      max_tokens: 1000
     });
 
-    // Automatic fallback to other available models if chosen model is unavailable
-    if (!res.ok && !isOpenAi) {
-      const fallbacks = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'groq/compound', 'qwen/qwen3.6-27b']
-        .filter(m => m !== model);
-      for (const fbModel of fallbacks) {
-        console.warn(`[estoque-me] tentando modelo fallback ${fbModel}...`);
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: fbModel,
-            messages,
-            temperature: 0.7,
-            max_tokens: 1000
-          })
-        });
-        if (res.ok) {
-          model = fbModel;
-          break;
-        }
-      }
-    }
-
-    const data = await res.json();
-    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
-
-    const reply = data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
     aiChatHistory.push({ role: 'assistant', content: reply });
 
     // Replace loading indicator with actual response
@@ -5821,12 +5884,6 @@ function appendFloatingAiMessage(role, content, isLoading = false) {
 }
 
 async function sendFloatingAiMessage(customPrompt) {
-  const apiKey = getAiApiKey();
-  if (!apiKey) {
-    toast('Configure sua chave de I.A. em ai-config.js ou na aba I.A.', 'warning');
-    return;
-  }
-
   const input = document.getElementById('floating-ai-input');
   const sendBtn = document.getElementById('floating-ai-send-btn');
   const userText = customPrompt || input?.value?.trim();
@@ -5854,58 +5911,19 @@ Detalhes capturados: ${currentFloatingContext.rawText}`;
   const loadingEl = appendFloatingAiMessage('assistant', '', true);
 
   try {
-    const isOpenAi = apiKey.startsWith('sk-');
-    const endpoint = isOpenAi
-      ? 'https://api.openai.com/v1/chat/completions'
-      : 'https://api.groq.com/openai/v1/chat/completions';
-
     const selectedModel = document.getElementById('ai-model-select')?.value;
-    let model = isOpenAi ? 'gpt-4o-mini' : (selectedModel || 'openai/gpt-oss-120b');
-
     const messages = [
       { role: 'system', content: contextInfo },
       ...floatingAiChatHistory.slice(-8)
     ];
 
-    let res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.7,
-        max_tokens: 800
-      })
+    const reply = await requestAiChat({
+      messages,
+      model: selectedModel || 'openai/gpt-oss-120b',
+      temperature: 0.7,
+      max_tokens: 800
     });
 
-    if (!res.ok && !isOpenAi) {
-      const fallbacks = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'groq/compound', 'qwen/qwen3.6-27b']
-        .filter(m => m !== model);
-      for (const fbModel of fallbacks) {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: fbModel,
-            messages,
-            temperature: 0.7,
-            max_tokens: 800
-          })
-        });
-        if (res.ok) break;
-      }
-    }
-
-    const data = await res.json();
-    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
-
-    const reply = data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
     floatingAiChatHistory.push({ role: 'assistant', content: reply });
 
     if (loadingEl) {

@@ -2,6 +2,7 @@
   "name": "estoque-me",
   "version": "1.0.0",
   "description": "Sistema de Estoque Inteligente para Eventos",
+  "type": "module",
   "scripts": {
     "dev": "npx serve . --cors -p 3000",
     "start": "npx serve . --cors -p 3000"
