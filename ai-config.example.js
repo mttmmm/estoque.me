@@ -1,5 +1,4 @@
-// ── Exemplo de Configuração da API de I.A. (Groq / OpenAI) ─────────────────
-// Obtenha sua chave gratuita do Groq em: https://console.groq.com/keys
-// Copie este arquivo para `ai-config.js` e insira sua chave:
+// ── Exemplo de Configuração da API de I.A. ───────────────────────
+// Copie este arquivo para `ai-config.js` e insira sua chave de API:
 // window.AI_API_KEY = 'gsk_...';
 window.AI_API_KEY = window.AI_API_KEY || '';

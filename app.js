@@ -304,6 +304,8 @@ function expose(name) {
       case 'triggerGroqCustomPrompt':    return typeof triggerGroqCustomPrompt    === 'function' ? triggerGroqCustomPrompt    : undefined;
       case 'copyGroqResponse':           return typeof copyGroqResponse           === 'function' ? copyGroqResponse           : undefined;
       case 'handleLoginSubmit':            return typeof handleLoginSubmit            === 'function' ? handleLoginSubmit            : undefined;
+      case 'deleteCategoryGroup':          return typeof deleteCategoryGroup          === 'function' ? deleteCategoryGroup          : undefined;
+      case 'moveCategoryGroup':            return typeof moveCategoryGroup            === 'function' ? moveCategoryGroup            : undefined;
       default: return undefined;
     }
   })(name);
@@ -334,7 +336,8 @@ function expose(name) {
   'toggleInventoryPreviewSelectAll','confirmImportInventoryExcel','changeInventoryPreviewCategory','filterInventoryPreviewByCategory',
   'updateItemCategoryQuick',
   'switchDashSubtab','switchExcelModalTab','toggleExcelEquipPreviewRow','toggleExcelEquipSelectAll','saveOrganizationDisplayName',
-  'renderDashEventReport','exportCurrentEventReportExcel','sendCurrentReportToGroq','saveGroqApiKey','triggerGroqPrompt','triggerGroqCustomPrompt','copyGroqResponse'
+  'renderDashEventReport','exportCurrentEventReportExcel','sendCurrentReportToGroq','saveGroqApiKey','triggerGroqPrompt','triggerGroqCustomPrompt','copyGroqResponse',
+  'deleteCategoryGroup','moveCategoryGroup'
 ].forEach(expose);
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
@@ -1733,10 +1736,13 @@ function updateCategoryFilters() {
   const datalist = document.getElementById('categories-datalist');
   const filters = ['inventory-category-filter', 'chart-category-filter'];
 
-  datalist.innerHTML = cats.map(c => `<option value="${c}">`).join('');
+  if (datalist) {
+    datalist.innerHTML = cats.map(c => `<option value="${c}">`).join('');
+  }
   filters.forEach(id => {
     const sel = document.getElementById(id);
-    const val = sel.value;
+    if (!sel) return;
+    const val = sel.value || '';
     sel.innerHTML = `<option value="">Todas as categorias</option>` +
       cats.map(c => `<option value="${c}" ${c===val?'selected':''}>${c}</option>`).join('');
   });
@@ -2377,12 +2383,24 @@ function renderInventory() {
       const grouped = groupInventoryByCategory(list);
       return grouped.map(group => {
         const rows = group.items.map(i => buildItemRow(i, false)).join('');
+        const safeCat = esc(group.category);
+        const encodedCat = encodeURIComponent(group.category);
         return `
           <tr class="inventory-group-row">
             <td colspan="11">
-              <div class="inventory-group-title">
-                <span>${esc(group.category)}</span>
-                <small>${group.items.length} ${group.items.length === 1 ? 'item' : 'itens'}</small>
+              <div class="inventory-group-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span>${safeCat}</span>
+                  <small>${group.items.length} ${group.items.length === 1 ? 'item' : 'itens'}</small>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="moveCategoryGroup(decodeURIComponent('${encodedCat}'), 'Equipamentos')" title="Mover todos os itens desta categoria para Equipamentos" style="font-size:0.75rem; padding:3px 10px; border:1px solid var(--border); border-radius:12px; color:var(--brown-dark); background:var(--surface);">
+                    Mover para Equipamentos
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="deleteCategoryGroup(decodeURIComponent('${encodedCat}'))" title="Excluir todos os itens desta categoria" style="font-size:0.75rem; padding:3px 10px; border:1px solid rgba(239,68,68,0.3); border-radius:12px; color:#ef4444; background:var(--surface);">
+                    Excluir todos (${group.items.length})
+                  </button>
+                </div>
               </div>
             </td>
           </tr>
@@ -2638,11 +2656,65 @@ async function deleteItem(id) {
     updateAlerts();
     if (currentPage === 'inventory') renderInventory();
     if (currentPage === 'dashboard') renderDashboard();
-    toast('Item excluído.', 'success');
+    toast('Item excluído com sucesso.', 'success');
   } catch(err) {
-    toast('Erro ao excluir: ' + err.message, 'error');
+    console.error('[estoque-me] Erro ao excluir item:', err);
+    toast('Erro ao excluir: ' + (err.message || err), 'error');
   }
 }
+
+async function deleteCategoryGroup(categoryName) {
+  const matchingItems = items.filter(i => (i.category || 'Sem categoria') === categoryName);
+  if (!matchingItems.length) {
+    toast('Nenhum item encontrado nesta categoria.', 'warning');
+    return;
+  }
+  const confirmMsg = `Tem certeza que deseja excluir TODOS os ${matchingItems.length} itens da categoria "${categoryName}"?\n\nEsta ação excluirá permanentemente esses produtos do estoque.`;
+  if (!confirm(confirmMsg)) return;
+
+  try {
+    toast(`Excluindo ${matchingItems.length} itens...`, 'info');
+    const deletePromises = matchingItems.map(i => deleteDoc(orgDoc('items', i.id)));
+    await Promise.all(deletePromises);
+    await loadItems();
+    updateAlerts();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast(`Todos os ${matchingItems.length} itens de "${categoryName}" foram excluídos!`, 'success');
+  } catch(err) {
+    console.error('[estoque-me] Erro ao excluir categoria:', err);
+    toast('Erro ao excluir itens: ' + (err.message || err), 'error');
+  }
+}
+window.deleteCategoryGroup = deleteCategoryGroup;
+
+async function moveCategoryGroup(categoryName, targetCategory) {
+  const matchingItems = items.filter(i => (i.category || 'Sem categoria') === categoryName);
+  if (!matchingItems.length) {
+    toast('Nenhum item encontrado nesta categoria.', 'warning');
+    return;
+  }
+  const confirmMsg = `Deseja mover todos os ${matchingItems.length} itens da categoria "${categoryName}" para "${targetCategory}"?`;
+  if (!confirm(confirmMsg)) return;
+
+  try {
+    toast(`Movendo ${matchingItems.length} itens para "${targetCategory}"...`, 'info');
+    const updatePromises = matchingItems.map(i => updateDoc(orgDoc('items', i.id), {
+      category: targetCategory,
+      updatedAt: serverTimestamp()
+    }));
+    await Promise.all(updatePromises);
+    await loadItems();
+    updateAlerts();
+    if (currentPage === 'inventory') renderInventory();
+    if (currentPage === 'dashboard') renderDashboard();
+    toast(`${matchingItems.length} itens movidos para "${targetCategory}" com sucesso!`, 'success');
+  } catch(err) {
+    console.error('[estoque-me] Erro ao mover categoria:', err);
+    toast('Erro ao mover itens: ' + (err.message || err), 'error');
+  }
+}
+window.moveCategoryGroup = moveCategoryGroup;
 
 function viewPriceHistory(id) {
   const item = items.find(i => i.id === id);
@@ -5188,8 +5260,7 @@ function saveAiApiKey() {
   if (!key) { toast('Insira a chave da API.', 'warning'); return; }
   localStorage.setItem('ai-api-key', key);
   if (input) input.value = '';
-  const isGroq = key.startsWith('gsk_');
-  toast(`Chave ${isGroq ? 'Groq gratuita' : 'de IA'} salva com sucesso!`, 'success');
+  toast('Chave de I.A. salva com sucesso!', 'success');
 }
 window.saveAiApiKey = saveAiApiKey;
 
@@ -5205,9 +5276,7 @@ function renderAiPage() {
   const key = getAiApiKey();
   const keyInput = document.getElementById('ai-api-key-input');
   if (keyInput && key) {
-    const isGroq = key.startsWith('gsk_');
-    const label = isGroq ? 'Groq' : (key.startsWith('sk-') ? 'OpenAI' : 'Ativa');
-    keyInput.placeholder = `Chave ${label} ativa — cole nova para substituir`;
+    keyInput.placeholder = 'Chave ativa — cole nova para substituir';
   }
 }
 window.renderAiPage = renderAiPage;
@@ -5230,7 +5299,7 @@ function appendAiMessage(role, content, isLoading = false) {
 async function sendAiMessage(customPrompt) {
   const apiKey = getAiApiKey();
   if (!apiKey) {
-    toast('Configure sua chave Groq gratuita acima ou em ai-config.js.', 'warning');
+    toast('Configure sua chave de I.A. acima ou em ai-config.js.', 'warning');
     return;
   }
 
@@ -5265,12 +5334,15 @@ async function sendAiMessage(customPrompt) {
   const loadingEl = appendAiMessage('assistant', '', true);
 
   try {
-    // Detect Groq vs OpenAI: keys starting with gsk_ or generic keys use Groq
     const isOpenAi = apiKey.startsWith('sk-');
     const endpoint = isOpenAi
       ? 'https://api.openai.com/v1/chat/completions'
       : 'https://api.groq.com/openai/v1/chat/completions';
-    let model = isOpenAi ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile';
+
+    const selectedModel = document.getElementById('ai-model-select')?.value;
+    let model = isOpenAi
+      ? 'gpt-4o-mini'
+      : (selectedModel || 'openai/gpt-oss-120b');
 
     const messages = [
       { role: 'system', content: systemContext },
@@ -5291,22 +5363,30 @@ async function sendAiMessage(customPrompt) {
       })
     });
 
-    // Fallback on Groq: if 70b rate limits or fails, try llama-3.1-8b-instant
-    if (!res.ok && !isOpenAi && model === 'llama-3.3-70b-versatile') {
-      console.warn('[estoque-me] fallback Groq llama-3.1-8b-instant...');
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: 'llama-3.1-8b-instant',
-          messages,
-          temperature: 0.7,
-          max_tokens: 1000
-        })
-      });
+    // Automatic fallback to other available models if chosen model is unavailable
+    if (!res.ok && !isOpenAi) {
+      const fallbacks = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'groq/compound', 'qwen/qwen3.6-27b']
+        .filter(m => m !== model);
+      for (const fbModel of fallbacks) {
+        console.warn(`[estoque-me] tentando modelo fallback ${fbModel}...`);
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: fbModel,
+            messages,
+            temperature: 0.7,
+            max_tokens: 1000
+          })
+        });
+        if (res.ok) {
+          model = fbModel;
+          break;
+        }
+      }
     }
 
     const data = await res.json();

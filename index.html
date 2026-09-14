@@ -1403,12 +1403,19 @@
       <!-- ==================== AI PAGE ==================== -->
       <div id="page-ai" class="page">
         <div class="page-header">
-          <h2>I.A. &mdash; Assistente de Estoque (Groq Gratuito)</h2>
+          <h2>I.A. &mdash; Assistente de Estoque</h2>
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <input type="password" id="ai-api-key-input" placeholder="Chave Groq gratuita (gsk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
+            <select id="ai-model-select" class="filter-select" style="font-size:0.85rem; font-weight:600; padding:6px 12px;" title="Modelo de I.A.">
+              <option value="openai/gpt-oss-120b" selected>GPT OSS 120B (Recomendado)</option>
+              <option value="openai/gpt-oss-20b">GPT OSS 20B (Ultra-rápido)</option>
+              <option value="groq/compound">Groq Compound</option>
+              <option value="groq/compound-mini">Groq Compound Mini</option>
+              <option value="qwen/qwen3.6-27b">Qwen 3.6 27B</option>
+            </select>
+            <input type="password" id="ai-api-key-input" placeholder="Chave da API (gsk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
             <button class="btn btn-outline btn-sm" onclick="saveAiApiKey()">Salvar Chave</button>
-            <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="font-size:0.82rem; color:var(--brown-dark); text-decoration:underline;" title="Criar chave gratuita no console Groq">
-              Obter Chave Grátis no Groq ↗
+            <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="font-size:0.82rem; color:var(--brown-dark);" title="Console de chaves">
+              Obter Chave ↗
             </a>
           </div>
         </div>
@@ -2346,7 +2353,7 @@
   </script>
   <script>window.AI_API_KEY = window.AI_API_KEY || '';</script>
   <script src="ai-config.js" onerror="/* ai-config.js opcional local */"></script>
-  <script type="module" src="app.js?v=20260913-groq-llama33-v1"></script>
+  <script type="module" src="app.js?v=20260913-ai-models-clean-v3"></script>
 
 </body>
 
