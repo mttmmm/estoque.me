@@ -4579,13 +4579,21 @@ body.dark-theme .dash-tab-btn.active {
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(234, 176, 138, 0.3);
-  transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s ease;
 }
 #floating-ai-btn:hover {
   transform: scale(1.08) translateY(-2px);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(234, 176, 138, 0.5);
+}
+#floating-ai-btn.is-dragging {
+  cursor: grabbing !important;
+  transform: scale(1.12) !important;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6), 0 0 0 2px #d97706 !important;
 }
 .floating-ai-btn-pulse {
   position: absolute;

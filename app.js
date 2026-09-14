@@ -5478,18 +5478,146 @@ let currentFloatingContext = null;
 let isElementInspectorActive = false;
 let currentHighlightedEl = null;
 
-function toggleFloatingAi() {
+let isDraggingFloatingBtn = false;
+let hasDraggedFloatingBtn = false;
+let dragStartX = 0;
+let dragStartY = 0;
+let containerStartLeft = 0;
+let containerStartTop = 0;
+
+function adjustFloatingWindowPlacement(x, y) {
   const win = document.getElementById('floating-ai-window');
   if (!win) return;
+
+  const isRightHalf = x > (window.innerWidth / 2);
+  const isBottomHalf = y > (window.innerHeight / 2);
+
+  if (isRightHalf) {
+    win.style.left = 'auto';
+    win.style.right = '0';
+  } else {
+    win.style.left = '0';
+    win.style.right = 'auto';
+  }
+
+  if (isBottomHalf) {
+    win.style.top = 'auto';
+    win.style.bottom = '68px';
+  } else {
+    win.style.top = '68px';
+    win.style.bottom = 'auto';
+  }
+}
+
+function initDraggableFloatingAi() {
+  const btn = document.getElementById('floating-ai-btn');
+  const container = document.getElementById('floating-ai-container');
+  if (!btn || !container) return;
+
+  // Restore saved position if available
+  const savedPos = localStorage.getItem('floating-ai-custom-pos');
+  if (savedPos) {
+    try {
+      const { x, y } = JSON.parse(savedPos);
+      if (typeof x === 'number' && typeof y === 'number') {
+        const maxX = Math.max(10, window.innerWidth - 70);
+        const maxY = Math.max(10, window.innerHeight - 70);
+        const clampedX = Math.min(Math.max(10, x), maxX);
+        const clampedY = Math.min(Math.max(10, y), maxY);
+        container.style.left = `${clampedX}px`;
+        container.style.top = `${clampedY}px`;
+        container.style.bottom = 'auto';
+        container.style.right = 'auto';
+        adjustFloatingWindowPlacement(clampedX, clampedY);
+      }
+    } catch (e) {
+      console.warn('[estoque-me] erro ao restaurar posição:', e);
+    }
+  }
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    isDraggingFloatingBtn = true;
+    hasDraggedFloatingBtn = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+
+    const rect = container.getBoundingClientRect();
+    containerStartLeft = rect.left;
+    containerStartTop = rect.top;
+
+    try { btn.setPointerCapture(e.pointerId); } catch(err){}
+    btn.classList.add('is-dragging');
+  });
+
+  btn.addEventListener('pointermove', (e) => {
+    if (!isDraggingFloatingBtn) return;
+
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+
+    if (!hasDraggedFloatingBtn && Math.hypot(dx, dy) > 5) {
+      hasDraggedFloatingBtn = true;
+    }
+
+    if (hasDraggedFloatingBtn) {
+      let newLeft = containerStartLeft + dx;
+      let newTop = containerStartTop + dy;
+
+      const maxLeft = window.innerWidth - 66;
+      const maxTop = window.innerHeight - 66;
+      newLeft = Math.max(10, Math.min(maxLeft, newLeft));
+      newTop = Math.max(10, Math.min(maxTop, newTop));
+
+      container.style.left = `${newLeft}px`;
+      container.style.top = `${newTop}px`;
+      container.style.bottom = 'auto';
+      container.style.right = 'auto';
+
+      adjustFloatingWindowPlacement(newLeft, newTop);
+    }
+  });
+
+  const endDrag = () => {
+    if (!isDraggingFloatingBtn) return;
+    isDraggingFloatingBtn = false;
+    btn.classList.remove('is-dragging');
+
+    if (hasDraggedFloatingBtn) {
+      const rect = container.getBoundingClientRect();
+      localStorage.setItem('floating-ai-custom-pos', JSON.stringify({
+        x: Math.round(rect.left),
+        y: Math.round(rect.top)
+      }));
+    }
+  };
+
+  btn.addEventListener('pointerup', endDrag);
+  btn.addEventListener('pointercancel', endDrag);
+
+  btn.addEventListener('click', (e) => {
+    if (hasDraggedFloatingBtn) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hasDraggedFloatingBtn = false;
+    }
+  }, true);
+}
+
+function toggleFloatingAi() {
+  if (hasDraggedFloatingBtn) {
+    hasDraggedFloatingBtn = false;
+    return;
+  }
+  const win = document.getElementById('floating-ai-window');
+  const container = document.getElementById('floating-ai-container');
+  if (!win || !container) return;
   const isHidden = win.style.display === 'none';
   win.style.display = isHidden ? 'flex' : 'none';
   if (isHidden) {
-    const savedPos = localStorage.getItem('floating-ai-pos') || 'left';
-    const container = document.getElementById('floating-ai-container');
-    if (container) {
-      container.classList.remove('floating-ai-pos-left', 'floating-ai-pos-right');
-      container.classList.add(`floating-ai-pos-${savedPos}`);
-    }
+    const rect = container.getBoundingClientRect();
+    adjustFloatingWindowPlacement(rect.left, rect.top);
     const input = document.getElementById('floating-ai-input');
     if (input) setTimeout(() => input.focus(), 150);
   }
@@ -5503,6 +5631,11 @@ function toggleFloatingAiPosition() {
   const newPos = isLeft ? 'right' : 'left';
   container.classList.remove('floating-ai-pos-left', 'floating-ai-pos-right');
   container.classList.add(`floating-ai-pos-${newPos}`);
+  container.style.left = '';
+  container.style.top = '';
+  container.style.bottom = '';
+  container.style.right = '';
+  localStorage.removeItem('floating-ai-custom-pos');
   localStorage.setItem('floating-ai-pos', newPos);
   toast(`Chat reposicionado para a ${newPos === 'left' ? 'esquerda' : 'direita'}.`, 'info');
 }
@@ -5799,6 +5932,13 @@ function sendFloatingQuick(text) {
   sendFloatingAiMessage(text);
 }
 window.sendFloatingQuick = sendFloatingQuick;
+
+// Iniciar capacidade de arrastar a bolinha da IA livremente pela tela
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initDraggableFloatingAi);
+} else {
+  initDraggableFloatingAi();
+}
 
 async function renderDashEventReport(eventId) {
   const container = document.getElementById('dash-event-report-container');
