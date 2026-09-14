@@ -306,6 +306,13 @@ function expose(name) {
       case 'handleLoginSubmit':            return typeof handleLoginSubmit            === 'function' ? handleLoginSubmit            : undefined;
       case 'deleteCategoryGroup':          return typeof deleteCategoryGroup          === 'function' ? deleteCategoryGroup          : undefined;
       case 'moveCategoryGroup':            return typeof moveCategoryGroup            === 'function' ? moveCategoryGroup            : undefined;
+      case 'toggleFloatingAi':             return typeof toggleFloatingAi             === 'function' ? toggleFloatingAi             : undefined;
+      case 'toggleFloatingAiPosition':     return typeof toggleFloatingAiPosition     === 'function' ? toggleFloatingAiPosition     : undefined;
+      case 'startElementInspector':        return typeof startElementInspector        === 'function' ? startElementInspector        : undefined;
+      case 'cancelElementInspector':       return typeof cancelElementInspector       === 'function' ? cancelElementInspector       : undefined;
+      case 'clearFloatingContext':         return typeof clearFloatingContext         === 'function' ? clearFloatingContext         : undefined;
+      case 'sendFloatingAiMessage':        return typeof sendFloatingAiMessage        === 'function' ? sendFloatingAiMessage        : undefined;
+      case 'sendFloatingQuick':            return typeof sendFloatingQuick            === 'function' ? sendFloatingQuick            : undefined;
       default: return undefined;
     }
   })(name);
@@ -337,7 +344,8 @@ function expose(name) {
   'updateItemCategoryQuick',
   'switchDashSubtab','switchExcelModalTab','toggleExcelEquipPreviewRow','toggleExcelEquipSelectAll','saveOrganizationDisplayName',
   'renderDashEventReport','exportCurrentEventReportExcel','sendCurrentReportToGroq','saveGroqApiKey','triggerGroqPrompt','triggerGroqCustomPrompt','copyGroqResponse',
-  'deleteCategoryGroup','moveCategoryGroup'
+  'deleteCategoryGroup','moveCategoryGroup',
+  'toggleFloatingAi','toggleFloatingAiPosition','startElementInspector','cancelElementInspector','clearFloatingContext','sendFloatingAiMessage','sendFloatingQuick'
 ].forEach(expose);
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
@@ -5463,6 +5471,334 @@ window.saveGroqApiKey = saveGroqApiKey;
 window.triggerGroqPrompt = triggerGroqPrompt;
 window.triggerGroqCustomPrompt = triggerGroqCustomPrompt;
 window.copyGroqResponse = copyGroqResponse;
+
+// ── Floating AI Chat Widget & Screen Element Inspector ──────
+let floatingAiChatHistory = [];
+let currentFloatingContext = null;
+let isElementInspectorActive = false;
+let currentHighlightedEl = null;
+
+function toggleFloatingAi() {
+  const win = document.getElementById('floating-ai-window');
+  if (!win) return;
+  const isHidden = win.style.display === 'none';
+  win.style.display = isHidden ? 'flex' : 'none';
+  if (isHidden) {
+    const savedPos = localStorage.getItem('floating-ai-pos') || 'left';
+    const container = document.getElementById('floating-ai-container');
+    if (container) {
+      container.classList.remove('floating-ai-pos-left', 'floating-ai-pos-right');
+      container.classList.add(`floating-ai-pos-${savedPos}`);
+    }
+    const input = document.getElementById('floating-ai-input');
+    if (input) setTimeout(() => input.focus(), 150);
+  }
+}
+window.toggleFloatingAi = toggleFloatingAi;
+
+function toggleFloatingAiPosition() {
+  const container = document.getElementById('floating-ai-container');
+  if (!container) return;
+  const isLeft = container.classList.contains('floating-ai-pos-left');
+  const newPos = isLeft ? 'right' : 'left';
+  container.classList.remove('floating-ai-pos-left', 'floating-ai-pos-right');
+  container.classList.add(`floating-ai-pos-${newPos}`);
+  localStorage.setItem('floating-ai-pos', newPos);
+  toast(`Chat reposicionado para a ${newPos === 'left' ? 'esquerda' : 'direita'}.`, 'info');
+}
+window.toggleFloatingAiPosition = toggleFloatingAiPosition;
+
+function clearFloatingContext() {
+  currentFloatingContext = null;
+  const chip = document.getElementById('floating-ai-context-chip');
+  if (chip) chip.style.display = 'none';
+  const input = document.getElementById('floating-ai-input');
+  if (input) input.placeholder = 'Pergunte sobre a tela ou digite sua dúvida...';
+}
+window.clearFloatingContext = clearFloatingContext;
+
+function startElementInspector() {
+  if (isElementInspectorActive) return;
+  isElementInspectorActive = true;
+
+  const win = document.getElementById('floating-ai-window');
+  if (win) win.style.opacity = '0.25';
+
+  const banner = document.getElementById('floating-ai-inspector-banner');
+  if (banner) banner.style.display = 'block';
+
+  document.body.style.cursor = 'crosshair';
+
+  document.addEventListener('mouseover', onInspectorMouseOver, true);
+  document.addEventListener('mouseout', onInspectorMouseOut, true);
+  document.addEventListener('click', onInspectorClick, true);
+  document.addEventListener('keydown', onInspectorKeyDown, true);
+}
+window.startElementInspector = startElementInspector;
+
+function cancelElementInspector() {
+  if (!isElementInspectorActive) return;
+  isElementInspectorActive = false;
+
+  if (currentHighlightedEl) {
+    currentHighlightedEl.classList.remove('ai-inspect-hover');
+    currentHighlightedEl = null;
+  }
+
+  const win = document.getElementById('floating-ai-window');
+  if (win) {
+    win.style.display = 'flex';
+    win.style.opacity = '1';
+  }
+
+  const banner = document.getElementById('floating-ai-inspector-banner');
+  if (banner) banner.style.display = 'none';
+
+  document.body.style.cursor = '';
+
+  document.removeEventListener('mouseover', onInspectorMouseOver, true);
+  document.removeEventListener('mouseout', onInspectorMouseOut, true);
+  document.removeEventListener('click', onInspectorClick, true);
+  document.removeEventListener('keydown', onInspectorKeyDown, true);
+}
+window.cancelElementInspector = cancelElementInspector;
+
+function onInspectorKeyDown(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    cancelElementInspector();
+  }
+}
+
+function onInspectorMouseOver(e) {
+  if (!isElementInspectorActive) return;
+  if (e.target.closest('#floating-ai-container')) return;
+
+  const target = e.target.closest('tr, .stat-card, .event-card, .card, .report-summary-grid > div, .inventory-group-row') || e.target;
+  if (currentHighlightedEl && currentHighlightedEl !== target) {
+    currentHighlightedEl.classList.remove('ai-inspect-hover');
+  }
+  currentHighlightedEl = target;
+  target.classList.add('ai-inspect-hover');
+}
+
+function onInspectorMouseOut(e) {
+  if (!isElementInspectorActive) return;
+  if (e.target && e.target.classList.contains('ai-inspect-hover')) {
+    e.target.classList.remove('ai-inspect-hover');
+  }
+}
+
+function onInspectorClick(e) {
+  if (!isElementInspectorActive) return;
+  if (e.target.closest('#floating-ai-container')) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+
+  const target = currentHighlightedEl || e.target;
+  const contextData = extractElementContext(target);
+
+  cancelElementInspector();
+
+  if (contextData) {
+    currentFloatingContext = contextData;
+    const chip = document.getElementById('floating-ai-context-chip');
+    const chipText = document.getElementById('floating-context-chip-text');
+    if (chip && chipText) {
+      chipText.textContent = contextData.title;
+      chip.style.display = 'flex';
+    }
+    const input = document.getElementById('floating-ai-input');
+    if (input) {
+      input.placeholder = `Pergunte sobre "${contextData.title}"...`;
+      input.focus();
+    }
+    appendFloatingAiMessage('assistant', `Selecionei **${contextData.title}**! O que você gostaria de saber ou analisar sobre ele?`);
+  }
+}
+
+function extractElementContext(el) {
+  if (!el) return null;
+
+  // 1. Table row in inventory or movements
+  if (el.tagName === 'TR' || el.closest('tr')) {
+    const tr = el.tagName === 'TR' ? el : el.closest('tr');
+    const cells = Array.from(tr.querySelectorAll('td')).map(td => td.innerText.trim()).filter(Boolean);
+    if (cells.length >= 3) {
+      const name = cells[0].split('\n')[0] || cells[1] || 'Item';
+      return {
+        type: 'Linha de Tabela / Estoque',
+        title: name,
+        summary: cells.slice(1, 5).join(' | '),
+        rawText: cells.join(' | ')
+      };
+    }
+  }
+
+  // 2. Stat / Metric Card
+  const statCard = el.closest('.stat-card') || el.closest('.stat-card-sm');
+  if (statCard) {
+    const label = statCard.querySelector('.stat-label')?.innerText?.trim() || 'Métrica';
+    const value = statCard.querySelector('.stat-value')?.innerText?.trim() || statCard.innerText.trim();
+    return {
+      type: 'Métrica / Card',
+      title: `${label}: ${value}`,
+      summary: `Indicador: ${label} com valor ${value}`,
+      rawText: statCard.innerText.trim()
+    };
+  }
+
+  // 3. Event Card
+  const eventCard = el.closest('.event-card');
+  if (eventCard) {
+    const title = eventCard.querySelector('h3, h4, .event-name')?.innerText?.trim() || 'Evento';
+    return {
+      type: 'Evento',
+      title: title,
+      summary: eventCard.innerText.replace(/\s+/g, ' ').slice(0, 160),
+      rawText: eventCard.innerText.trim()
+    };
+  }
+
+  // 4. Fallback: Generic element with clean text
+  const cleanText = (el.innerText || '').replace(/\s+/g, ' ').trim();
+  const shortTitle = cleanText.slice(0, 50) + (cleanText.length > 50 ? '...' : '');
+  return {
+    type: 'Elemento da Tela',
+    title: shortTitle || 'Elemento Selecionado',
+    summary: cleanText.slice(0, 180),
+    rawText: cleanText
+  };
+}
+
+function appendFloatingAiMessage(role, content, isLoading = false) {
+  const container = document.getElementById('floating-ai-messages');
+  if (!container) return null;
+  const div = document.createElement('div');
+  div.className = `ai-msg ai-msg-${role}${isLoading ? ' ai-msg-loading' : ''}`;
+  if (isLoading) {
+    div.innerHTML = '<span class="ai-typing-dot"></span><span class="ai-typing-dot"></span><span class="ai-typing-dot"></span>';
+  } else {
+    div.innerHTML = `<p>${content.replace(/\n/g, '<br>')}</p>`;
+  }
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+  return div;
+}
+
+async function sendFloatingAiMessage(customPrompt) {
+  const apiKey = getAiApiKey();
+  if (!apiKey) {
+    toast('Configure sua chave de I.A. em ai-config.js ou na aba I.A.', 'warning');
+    return;
+  }
+
+  const input = document.getElementById('floating-ai-input');
+  const sendBtn = document.getElementById('floating-ai-send-btn');
+  const userText = customPrompt || input?.value?.trim();
+  if (!userText) return;
+
+  if (input && !customPrompt) input.value = '';
+  if (sendBtn) sendBtn.disabled = true;
+
+  let contextInfo = `Você é o assistente inteligente do sistema de estoque para eventos (Estoque Itinerante).
+Responda de forma direta, executiva, prática e em português do Brasil.`;
+
+  if (currentFloatingContext) {
+    contextInfo += `\n\n[ELEMENTO SELECIONADO NA TELA PELO USUÁRIO]:
+Tipo: ${currentFloatingContext.type}
+Título: ${currentFloatingContext.title}
+Detalhes capturados: ${currentFloatingContext.rawText}`;
+  }
+
+  const stockSummary = items.slice(0, 20).map(i => `${i.name}: ${i.quantity}${i.unit}`).join('; ');
+  contextInfo += `\n\nAmostra do estoque atual: ${stockSummary}.`;
+
+  appendFloatingAiMessage('user', userText);
+  floatingAiChatHistory.push({ role: 'user', content: userText });
+
+  const loadingEl = appendFloatingAiMessage('assistant', '', true);
+
+  try {
+    const isOpenAi = apiKey.startsWith('sk-');
+    const endpoint = isOpenAi
+      ? 'https://api.openai.com/v1/chat/completions'
+      : 'https://api.groq.com/openai/v1/chat/completions';
+
+    const selectedModel = document.getElementById('ai-model-select')?.value;
+    let model = isOpenAi ? 'gpt-4o-mini' : (selectedModel || 'openai/gpt-oss-120b');
+
+    const messages = [
+      { role: 'system', content: contextInfo },
+      ...floatingAiChatHistory.slice(-8)
+    ];
+
+    let res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.7,
+        max_tokens: 800
+      })
+    });
+
+    if (!res.ok && !isOpenAi) {
+      const fallbacks = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'groq/compound', 'qwen/qwen3.6-27b']
+        .filter(m => m !== model);
+      for (const fbModel of fallbacks) {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: fbModel,
+            messages,
+            temperature: 0.7,
+            max_tokens: 800
+          })
+        });
+        if (res.ok) break;
+      }
+    }
+
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+
+    const reply = data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
+    floatingAiChatHistory.push({ role: 'assistant', content: reply });
+
+    if (loadingEl) {
+      loadingEl.classList.remove('ai-msg-loading');
+      loadingEl.innerHTML = `<p>${reply.replace(/\n/g, '<br>')}</p>`;
+      const container = document.getElementById('floating-ai-messages');
+      if (container) container.scrollTop = container.scrollHeight;
+    }
+  } catch (err) {
+    console.error('[estoque-me] erro floating IA:', err);
+    if (loadingEl) {
+      loadingEl.classList.remove('ai-msg-loading');
+      loadingEl.innerHTML = `<p style="color:var(--red, #ef4444);">Erro: ${err.message}</p>`;
+    }
+    toast('Erro na I.A.: ' + err.message, 'error');
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+    if (input) input.focus();
+  }
+}
+window.sendFloatingAiMessage = sendFloatingAiMessage;
+
+function sendFloatingQuick(text) {
+  sendFloatingAiMessage(text);
+}
+window.sendFloatingQuick = sendFloatingQuick;
 
 async function renderDashEventReport(eventId) {
   const container = document.getElementById('dash-event-report-container');
