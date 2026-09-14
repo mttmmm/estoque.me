@@ -4913,3 +4913,10 @@ body.dark-theme .dash-tab-btn.active {
   cursor: crosshair !important;
   transition: outline 0.1s ease, box-shadow 0.1s ease !important;
 }
+
+/* Garantir que o widget de I.A. nunca apareça na landing page */
+#app[style*="display: none"] #floating-ai-container,
+#app[style*="display:none"] #floating-ai-container,
+#login-screen:not([style*="display: none"]) ~ #app #floating-ai-container {
+  display: none !important;
+}

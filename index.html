@@ -1454,6 +1454,103 @@
       </div>
 
     </main>
+
+    <!-- ==================== FLOATING AI CHAT WIDGET ==================== -->
+    <div id="floating-ai-container" class="floating-ai-pos-left">
+      <!-- Top banner shown only during element inspector mode -->
+      <div id="floating-ai-inspector-banner" style="display:none;">
+        <div class="inspector-banner-content">
+          <span class="inspector-pulse-icon">🎯</span>
+          <span><strong>Modo Seleção:</strong> Clique em qualquer evento, item, card ou tabela na tela.</span>
+          <button type="button" class="btn btn-sm btn-ghost" onclick="cancelElementInspector()" style="color:#fff; border:1px solid rgba(255,255,255,0.4); margin-left:12px; padding:2px 8px; font-size:0.75rem;">Cancelar (ESC)</button>
+        </div>
+      </div>
+
+      <!-- Floating Trigger Bubble -->
+      <button type="button" id="floating-ai-btn" onclick="toggleFloatingAi()" title="Assistente I.A. Flutuante">
+        <div class="floating-ai-btn-pulse"></div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+          <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
+          <line x1="9.5" y1="9" x2="9.51" y2="9"/>
+          <line x1="14.5" y1="9" x2="14.51" y2="9"/>
+          <line x1="9" y1="13" x2="15" y2="13"/>
+        </svg>
+        <span class="floating-ai-badge">I.A.</span>
+      </button>
+
+      <!-- Floating Chat Window (Instagram Style) -->
+      <div id="floating-ai-window" style="display:none;">
+        <!-- Header -->
+        <div class="floating-ai-header">
+          <div class="floating-ai-title-wrap">
+            <div class="floating-ai-avatar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
+                <line x1="9.5" y1="9" x2="9.51" y2="9"/>
+                <line x1="14.5" y1="9" x2="14.51" y2="9"/>
+                <line x1="9" y1="13" x2="15" y2="13"/>
+              </svg>
+              <span class="floating-ai-online-dot"></span>
+            </div>
+            <div>
+              <h4 class="floating-ai-title">Assistente I.A.</h4>
+              <span class="floating-ai-subtitle" id="floating-ai-model-tag">Estoque & Eventos em Tempo Real</span>
+            </div>
+          </div>
+          <div class="floating-ai-controls">
+            <button type="button" class="floating-ai-ctrl-btn" onclick="toggleFloatingAiPosition()" title="Alternar lado (Esquerda / Direita)">⇄</button>
+            <button type="button" class="floating-ai-ctrl-btn" onclick="toggleFloatingAi()" title="Fechar">✕</button>
+          </div>
+        </div>
+
+        <!-- Toolbar with Selecionar Elemento -->
+        <div class="floating-ai-toolbar">
+          <button type="button" class="floating-inspect-btn" id="floating-inspect-btn" onclick="startElementInspector()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <line x1="11" y1="8" x2="11" y2="14"></line>
+              <line x1="8" y1="11" x2="14" y2="11"></line>
+            </svg>
+            Selecionar elemento na tela
+          </button>
+        </div>
+
+        <!-- Context Chip -->
+        <div id="floating-ai-context-chip" class="floating-context-chip" style="display:none;">
+          <span class="context-chip-icon">📌</span>
+          <div class="context-chip-text" id="floating-context-chip-text">Elemento selecionado</div>
+          <button type="button" class="context-chip-clear" onclick="clearFloatingContext()" title="Remover contexto">✕</button>
+        </div>
+
+        <!-- Messages thread -->
+        <div id="floating-ai-messages" class="floating-ai-messages">
+          <div class="ai-msg ai-msg-assistant">
+            <p>Olá! Posso te ajudar em tempo real sem você precisar sair da página. Clique em <strong>"Selecionar elemento na tela"</strong> para apontar qualquer evento, insumo ou número e me perguntar sobre!</p>
+          </div>
+        </div>
+
+        <!-- Quick prompts -->
+        <div class="floating-ai-quick-prompts">
+          <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Analise o que está visível na tela e aponte pontos de atenção no estoque.')">Pontos de atenção</button>
+          <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Identifique possíveis compras urgentes no estoque.')">Compras urgentes</button>
+          <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Faça uma análise rápida dos custos dos eventos.')">Custos de eventos</button>
+        </div>
+
+        <!-- Input Wrap -->
+        <div class="floating-ai-input-wrap">
+          <textarea id="floating-ai-input" placeholder="Pergunte sobre a tela ou digite sua dúvida..." rows="1"
+            onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendFloatingAiMessage();}"
+          ></textarea>
+          <button type="button" id="floating-ai-send-btn" class="floating-send-btn" onclick="sendFloatingAiMessage()" title="Enviar mensagem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ==================== MODALS ==================== -->
@@ -2351,106 +2448,9 @@
       });
     })();
   </script>
-  <!-- ==================== FLOATING AI CHAT WIDGET ==================== -->
-  <div id="floating-ai-container" class="floating-ai-pos-left">
-    <!-- Top banner shown only during element inspector mode -->
-    <div id="floating-ai-inspector-banner" style="display:none;">
-      <div class="inspector-banner-content">
-        <span class="inspector-pulse-icon">🎯</span>
-        <span><strong>Modo Seleção:</strong> Clique em qualquer evento, item, card ou tabela na tela.</span>
-        <button type="button" class="btn btn-sm btn-ghost" onclick="cancelElementInspector()" style="color:#fff; border:1px solid rgba(255,255,255,0.4); margin-left:12px; padding:2px 8px; font-size:0.75rem;">Cancelar (ESC)</button>
-      </div>
-    </div>
-
-    <!-- Floating Trigger Bubble -->
-    <button type="button" id="floating-ai-btn" onclick="toggleFloatingAi()" title="Assistente I.A. Flutuante">
-      <div class="floating-ai-btn-pulse"></div>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
-        <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
-        <line x1="9.5" y1="9" x2="9.51" y2="9"/>
-        <line x1="14.5" y1="9" x2="14.51" y2="9"/>
-        <line x1="9" y1="13" x2="15" y2="13"/>
-      </svg>
-      <span class="floating-ai-badge">I.A.</span>
-    </button>
-
-    <!-- Floating Chat Window (Instagram Style) -->
-    <div id="floating-ai-window" style="display:none;">
-      <!-- Header -->
-      <div class="floating-ai-header">
-        <div class="floating-ai-title-wrap">
-          <div class="floating-ai-avatar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
-              <line x1="9.5" y1="9" x2="9.51" y2="9"/>
-              <line x1="14.5" y1="9" x2="14.51" y2="9"/>
-              <line x1="9" y1="13" x2="15" y2="13"/>
-            </svg>
-            <span class="floating-ai-online-dot"></span>
-          </div>
-          <div>
-            <h4 class="floating-ai-title">Assistente I.A.</h4>
-            <span class="floating-ai-subtitle" id="floating-ai-model-tag">Estoque & Eventos em Tempo Real</span>
-          </div>
-        </div>
-        <div class="floating-ai-controls">
-          <button type="button" class="floating-ai-ctrl-btn" onclick="toggleFloatingAiPosition()" title="Alternar lado (Esquerda / Direita)">⇄</button>
-          <button type="button" class="floating-ai-ctrl-btn" onclick="toggleFloatingAi()" title="Fechar">✕</button>
-        </div>
-      </div>
-
-      <!-- Toolbar with Selecionar Elemento -->
-      <div class="floating-ai-toolbar">
-        <button type="button" class="floating-inspect-btn" id="floating-inspect-btn" onclick="startElementInspector()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            <line x1="11" y1="8" x2="11" y2="14"></line>
-            <line x1="8" y1="11" x2="14" y2="11"></line>
-          </svg>
-          Selecionar elemento na tela
-        </button>
-      </div>
-
-      <!-- Context Chip -->
-      <div id="floating-ai-context-chip" class="floating-context-chip" style="display:none;">
-        <span class="context-chip-icon">📌</span>
-        <div class="context-chip-text" id="floating-context-chip-text">Elemento selecionado</div>
-        <button type="button" class="context-chip-clear" onclick="clearFloatingContext()" title="Remover contexto">✕</button>
-      </div>
-
-      <!-- Messages thread -->
-      <div id="floating-ai-messages" class="floating-ai-messages">
-        <div class="ai-msg ai-msg-assistant">
-          <p>Olá! Posso te ajudar em tempo real sem você precisar sair da página. Clique em <strong>"Selecionar elemento na tela"</strong> para apontar qualquer evento, insumo ou número e me perguntar sobre!</p>
-        </div>
-      </div>
-
-      <!-- Quick prompts -->
-      <div class="floating-ai-quick-prompts">
-        <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Analise o que está visível na tela e aponte pontos de atenção no estoque.')">Pontos de atenção</button>
-        <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Identifique possíveis compras urgentes no estoque.')">Compras urgentes</button>
-        <button type="button" class="ai-pill-btn" onclick="sendFloatingQuick('Faça uma análise rápida dos custos dos eventos.')">Custos de eventos</button>
-      </div>
-
-      <!-- Input Wrap -->
-      <div class="floating-ai-input-wrap">
-        <textarea id="floating-ai-input" placeholder="Pergunte sobre a tela ou digite sua dúvida..." rows="1"
-          onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendFloatingAiMessage();}"
-        ></textarea>
-        <button type="button" id="floating-ai-send-btn" class="floating-send-btn" onclick="sendFloatingAiMessage()" title="Enviar mensagem">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-            <line x1="22" y1="2" x2="11" y2="13"/>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-          </svg>
-        </button>
-      </div>
-    </div>
-  </div>
-
   <script>window.AI_API_KEY = window.AI_API_KEY || '';</script>
   <script src="ai-config.js" onerror="/* ai-config.js opcional local */"></script>
-  <script type="module" src="app.js?v=20260913-floating-ai-widget-v4"></script>
+  <script type="module" src="app.js?v=20260913-hide-landing-bubble-v5"></script>
 
 </body>
 
