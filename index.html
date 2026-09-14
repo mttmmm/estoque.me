@@ -1403,10 +1403,13 @@
       <!-- ==================== AI PAGE ==================== -->
       <div id="page-ai" class="page">
         <div class="page-header">
-          <h2>I.A. &mdash; Assistente de Estoque</h2>
-          <div style="display:flex; gap:10px; align-items:center;">
-            <input type="password" id="ai-api-key-input" placeholder="Chave OpenAI (sk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
+          <h2>I.A. &mdash; Assistente de Estoque (Groq Gratuito)</h2>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <input type="password" id="ai-api-key-input" placeholder="Chave Groq gratuita (gsk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
             <button class="btn btn-outline btn-sm" onclick="saveAiApiKey()">Salvar Chave</button>
+            <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="font-size:0.82rem; color:var(--brown-dark); text-decoration:underline;" title="Criar chave gratuita no console Groq">
+              Obter Chave Grátis no Groq ↗
+            </a>
           </div>
         </div>
 
@@ -2343,7 +2346,7 @@
   </script>
   <script>window.AI_API_KEY = window.AI_API_KEY || '';</script>
   <script src="ai-config.js" onerror="/* ai-config.js opcional local */"></script>
-  <script type="module" src="app.js?v=20260913-ai-chat-fix-v1"></script>
+  <script type="module" src="app.js?v=20260913-groq-llama33-v1"></script>
 
 </body>
 

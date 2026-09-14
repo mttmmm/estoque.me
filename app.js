@@ -5188,7 +5188,8 @@ function saveAiApiKey() {
   if (!key) { toast('Insira a chave da API.', 'warning'); return; }
   localStorage.setItem('ai-api-key', key);
   if (input) input.value = '';
-  toast('Chave salva com sucesso!', 'success');
+  const isGroq = key.startsWith('gsk_');
+  toast(`Chave ${isGroq ? 'Groq gratuita' : 'de IA'} salva com sucesso!`, 'success');
 }
 window.saveAiApiKey = saveAiApiKey;
 
@@ -5200,10 +5201,14 @@ function renderAiPage() {
     sel.innerHTML = '<option value="">Evento para contexto (opcional)</option>' +
       events.map(e => `<option value="${e.id}" ${e.id === savedVal ? 'selected' : ''}>${esc(e.name)} (${e.date || ''})</option>`).join('');
   }
-  // Show key hint if no key configured
-  const hasKey = !!getAiApiKey();
+  // Show key hint if key configured
+  const key = getAiApiKey();
   const keyInput = document.getElementById('ai-api-key-input');
-  if (keyInput && hasKey) keyInput.placeholder = 'Chave salva — cole nova para substituir';
+  if (keyInput && key) {
+    const isGroq = key.startsWith('gsk_');
+    const label = isGroq ? 'Groq' : (key.startsWith('sk-') ? 'OpenAI' : 'Ativa');
+    keyInput.placeholder = `Chave ${label} ativa — cole nova para substituir`;
+  }
 }
 window.renderAiPage = renderAiPage;
 
@@ -5225,7 +5230,7 @@ function appendAiMessage(role, content, isLoading = false) {
 async function sendAiMessage(customPrompt) {
   const apiKey = getAiApiKey();
   if (!apiKey) {
-    toast('Configure sua chave OpenAI acima ou em ai-config.js.', 'warning');
+    toast('Configure sua chave Groq gratuita acima ou em ai-config.js.', 'warning');
     return;
   }
 
@@ -5240,7 +5245,7 @@ async function sendAiMessage(customPrompt) {
   // Build context from selected event
   const eventId = document.getElementById('ai-event-select')?.value;
   const ev = eventId ? events.find(e => e.id === eventId) : null;
-  let systemContext = 'Você é um assistente especialista em gestão de estoques para eventos de café e gastronomia. Responda de forma clara, objetiva e em português do Brasil.';
+  let systemContext = 'Você é um assistente especialista em gestão de estoques para eventos de café e gastronomia. Responda de forma clara, objetiva, profissional e em português do Brasil.';
 
   if (ev) {
     const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
@@ -5260,29 +5265,54 @@ async function sendAiMessage(customPrompt) {
   const loadingEl = appendAiMessage('assistant', '', true);
 
   try {
+    // Detect Groq vs OpenAI: keys starting with gsk_ or generic keys use Groq
+    const isOpenAi = apiKey.startsWith('sk-');
+    const endpoint = isOpenAi
+      ? 'https://api.openai.com/v1/chat/completions'
+      : 'https://api.groq.com/openai/v1/chat/completions';
+    let model = isOpenAi ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile';
+
     const messages = [
       { role: 'system', content: systemContext },
       ...aiChatHistory.slice(-10) // keep last 10 messages for context
     ];
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    let res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model,
         messages,
         temperature: 0.7,
         max_tokens: 1000
       })
     });
 
-    const data = await res.json();
-    if (data.error) throw new Error(data.error.message);
+    // Fallback on Groq: if 70b rate limits or fails, try llama-3.1-8b-instant
+    if (!res.ok && !isOpenAi && model === 'llama-3.3-70b-versatile') {
+      console.warn('[estoque-me] fallback Groq llama-3.1-8b-instant...');
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'llama-3.1-8b-instant',
+          messages,
+          temperature: 0.7,
+          max_tokens: 1000
+        })
+      });
+    }
 
-    const reply = data.choices[0].message.content;
+    const data = await res.json();
+    if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+
+    const reply = data.choices?.[0]?.message?.content || 'Sem resposta da I.A.';
     aiChatHistory.push({ role: 'assistant', content: reply });
 
     // Replace loading indicator with actual response
