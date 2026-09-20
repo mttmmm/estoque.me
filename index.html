@@ -223,6 +223,26 @@
           </button>
         </div>
 
+        <section id="organization-invite-view" class="login-form auth-view" style="display:none;" aria-live="polite">
+          <div class="lp-form-header">
+            <span class="lp-badge">Convite de organização</span>
+            <h2 class="lp-panel-title">Você foi convidado</h2>
+            <p class="lp-form-desc">Você recebeu um convite para entrar na organização abaixo.</p>
+          </div>
+          <div class="section-card" style="margin:16px 0; text-align:center;">
+            <strong id="organization-invite-name" style="font-size:1.15rem;">Organização</strong>
+            <p id="organization-invite-status" style="margin:8px 0 0; color:var(--text-muted);">Deseja entrar nesta organização?</p>
+          </div>
+          <div id="organization-invite-error" class="login-error" style="display:none;"></div>
+          <div style="display:flex; gap:10px;">
+            <button type="button" class="btn-luxury" style="flex:1;" onclick="acceptOrganizationInviteFlow()">Aceitar</button>
+            <button type="button" class="btn btn-outline" style="flex:1;" onclick="declineOrganizationInvite()">Recusar</button>
+          </div>
+          <div class="auth-switch-prompt" style="margin-top:16px;">
+            <button type="button" class="auth-text-link" onclick="openAuthPanel('login')">Entrar ou criar conta</button>
+          </div>
+        </section>
+
         <!-- ── MENU 1: Entrar como Colaborador ─────────────────── -->
         <form id="collaborator-form" class="login-form auth-view" autocomplete="off" onsubmit="registerCollaborator(event)">
           <div class="lp-form-header">
@@ -238,10 +258,6 @@
           <div class="form-group">
             <label for="collab-email">E-mail</label>
             <input type="email" id="collab-email" required placeholder="seu@email.com" autocomplete="email" />
-          </div>
-          <div class="form-group">
-            <label for="collab-org-code">Código ou Convite da Organização</label>
-            <input type="text" id="collab-org-code" required placeholder="Cole o link de convite ou código da organização" />
           </div>
           <div class="form-group">
             <label for="collab-password">Senha</label>
@@ -346,10 +362,12 @@
   <!-- ===================== MAIN APP ===================== -->
   <div id="app" style="display:none;">
 
-    <!-- SIDEBAR -->
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-logo">
-        <div class="sidebar-logo-icon">
+    <!-- SIDEBAR PRINCIPAL COMPACTA (RAIL NAVIGATION) -->
+    <aside id="sidebar" class="sidebar sidebar-compact">
+
+      <!-- TOPO: Logo do Itinerante -->
+      <div class="sidebar-logo-compact" title="Itinerante Gestão de Eventos">
+        <div class="sidebar-logo-icon" id="sidebar-org-avatar">
           <svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
             stroke-linejoin="round">
             <polygon points="28,8 52,20 28,32 4,20" />
@@ -361,89 +379,233 @@
             <line x1="52" y1="8" x2="28" y2="20" />
           </svg>
         </div>
-        <span class="sidebar-logo-text" style="font-family:'Playfair Display', Georgia, serif; letter-spacing:0.12em;">ITINERANTE<span class="brand-sub">Gestão de Eventos</span></span>
+        <span class="sidebar-logo-text-mini">ITINERANTE</span>
       </div>
 
+      <!-- MEIO: Navegação principal -->
       <nav class="sidebar-nav">
-        <a href="#" class="nav-item active" data-page="dashboard" id="nav-dashboard">
+        <a href="#" class="nav-item active" data-page="dashboard" id="nav-dashboard" title="Dashboard Central">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="3" width="7" height="7" />
             <rect x="14" y="3" width="7" height="7" />
             <rect x="3" y="14" width="7" height="7" />
             <rect x="14" y="14" width="7" height="7" />
           </svg>
-          <span>Dashboard</span>
+          <span class="nav-label">Dashboard</span>
         </a>
-        <a href="#" class="nav-item" data-page="inventory" id="nav-inventory">
+        <a href="#" class="nav-item" data-page="inventory" id="nav-inventory" title="Estoque Geral">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path
-              d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
+            <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
             <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
             <line x1="12" y1="22.08" x2="12" y2="12" />
           </svg>
-          <span>Estoque</span>
+          <span class="nav-label">Estoque</span>
           <span class="nav-badge" id="alert-badge" style="display:none;">0</span>
         </a>
-        <a href="#" class="nav-item" data-page="patrimonio" id="nav-patrimonio">
+        <a href="#" class="nav-item" data-page="patrimonio" id="nav-patrimonio" title="Gestão de Patrimônio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
           </svg>
-          <span>Patrimônio</span>
+          <span class="nav-label">Patrimônio</span>
           <span class="nav-badge" id="patrimonio-badge" style="display:none;">0</span>
         </a>
-        <a href="#" class="nav-item" data-page="events" id="nav-events">
+        <a href="#" class="nav-item" data-page="events" id="nav-events" title="Eventos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="4" width="18" height="18" rx="2" />
             <line x1="16" y1="2" x2="16" y2="6" />
             <line x1="8" y1="2" x2="8" y2="6" />
             <line x1="3" y1="10" x2="21" y2="10" />
           </svg>
-          <span>Eventos</span>
+          <span class="nav-label">Eventos</span>
         </a>
-        <a href="#" class="nav-item" data-page="organization" id="nav-organization">
+        <!-- Alertas com sino (Estoque Crítico, Eventos Próximos, Notificações) -->
+        <a href="#" class="nav-item nav-item-alerts" id="nav-alerts" onclick="event.preventDefault(); toggleAlertsCenter();" title="Central de Alertas e Notificações">
+          <div style="position:relative; display:inline-flex; align-items:center; justify-content:center;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="nav-badge" id="nav-alerts-badge" style="display:none;">0</span>
+          </div>
+          <span class="nav-label">Alertas</span>
+        </a>
+        <!-- Assistente -->
+        <a href="#" class="nav-item nav-ai-item" data-page="ai" id="nav-ai" title="Resumo por I.A.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 00-3-3.87" />
-            <path d="M16 3.13a4 4 0 010 7.75" />
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M9 10h6"/>
+            <path d="M9 14h4"/>
           </svg>
-          <span id="nav-org-label">Organização</span>
-        </a>
-
-        <a href="#" class="nav-item" data-page="ai" id="nav-ai">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
-            <line x1="9.5" y1="9" x2="9.51" y2="9"/>
-            <line x1="14.5" y1="9" x2="14.51" y2="9"/>
-            <line x1="9" y1="13" x2="15" y2="13"/>
-          </svg>
-          <span>I.A.</span>
-        </a>
-
-        <!-- ALTERNAR TEMA DENTRO DA NAVBAR -->
-        <a href="#" class="nav-item nav-theme-item" id="nav-theme-toggle" onclick="event.preventDefault(); toggleTheme();" title="Alternar Modo Escuro / Claro">
-          <span class="nav-theme-icon-wrap" id="nav-theme-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-          </span>
-          <span id="nav-theme-text">Modo Escuro</span>
+          <span class="nav-label">I.A.</span>
         </a>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="user-info">
-          <div class="user-avatar" id="user-avatar">A</div>
-          <div class="user-details">
-            <span class="user-name" id="user-name-display">Admin</span>
-            <span class="user-role">Administrador</span>
+      <!-- RODAPÉ: Configurações, Perfil/Admin, Sair -->
+      <div class="sidebar-footer-compact">
+        <!-- Configurações -->
+        <a href="#" class="nav-item" data-page="settings" id="nav-settings" title="Configurações">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span class="nav-label">Config.</span>
+        </a>
+        <!-- Perfil de Usuário -->
+        <div class="sidebar-profile-mini" id="sidebar-profile-mini" title="Configurações de Perfil" onclick="navigate('settings'); switchSettingsTab('profile');">
+          <div class="profile-mini-avatar-wrap">
+            <div class="user-avatar-mini" id="user-avatar">A</div>
+            <span class="profile-mini-status-dot" title="Conectado"></span>
+          </div>
+          <div class="profile-mini-details">
+            <span class="profile-mini-name" id="user-name-display">Admin</span>
+            <span class="profile-mini-role" id="user-role-display">Administrador</span>
           </div>
         </div>
-        <button class="logout-btn" id="logout-btn" title="Sair">
+        <!-- Sair -->
+        <button class="logout-btn" id="logout-btn" title="Sair do Sistema">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
             <polyline points="16 17 21 12 16 7" />
             <line x1="21" y1="12" x2="9" y2="12" />
           </svg>
         </button>
+      </div>
+    </aside>
+
+    <!-- PAINEL LATERAL EXPANSÍVEL DO DASHBOARD (SEGUNDA CAMADA) -->
+    <aside id="dash-secondary-panel" class="dash-secondary-panel open">
+      <div class="dash-sec-header">
+        <div class="dash-sec-brand">
+          <span class="dash-sec-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" />
+              <rect x="14" y="3" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" />
+              <rect x="14" y="14" width="7" height="7" />
+            </svg>
+          </span>
+          <div>
+            <div class="dash-sec-title">CENTRAL DE CONTROLE</div>
+          </div>
+        </div>
+        <button class="dash-sec-toggle-btn" id="dash-sec-collapse-btn" onclick="toggleDashboardSecondaryPanel()" title="Minimizar / Expandir painel lateral">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="dash-sec-body">
+        <div class="dash-sec-section-label">Central de Controle</div>
+        <nav class="dash-sec-nav">
+          <button type="button" class="dash-sec-item active" id="sec-nav-resumo" onclick="switchDashSubtab('overview', this)">
+            <span class="dash-sec-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7"/>
+                <rect x="14" y="3" width="7" height="7"/>
+                <rect x="3" y="14" width="7" height="7"/>
+                <rect x="14" y="14" width="7" height="7"/>
+              </svg>
+            </span>
+            <span class="dash-sec-item-text">Resumo</span>
+            <span class="dash-sec-tag">Central</span>
+          </button>
+
+          <button type="button" class="dash-sec-item" onclick="expandBlockDirectly('events')">
+            <span class="dash-sec-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+            </span>
+            <span class="dash-sec-item-text">Gestão de Eventos</span>
+            <span class="dash-sec-counter" id="sec-events-badge">0</span>
+          </button>
+
+          <button type="button" class="dash-sec-item" onclick="expandBlockDirectly('chart')">
+            <span class="dash-sec-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+            </span>
+            <span class="dash-sec-item-text">Gráfico de Insumos</span>
+          </button>
+
+          <button type="button" class="dash-sec-item" onclick="expandBlockDirectly('report-movs')">
+            <span class="dash-sec-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/>
+                <line x1="16" y1="17" x2="8" y2="17"/>
+                <polyline points="10 9 9 9 8 9"/>
+              </svg>
+            </span>
+            <span class="dash-sec-item-text">Fechamento</span>
+          </button>
+
+          <button type="button" class="dash-sec-item" onclick="switchDashSubtab('financial', this)">
+            <span class="dash-sec-item-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="1" x2="12" y2="23"/>
+                <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>
+              </svg>
+            </span>
+            <span class="dash-sec-item-text">Financeiro Geral</span>
+          </button>
+        </nav>
+
+        <!-- ALERTAS DE EVENTOS NA NAVBAR SECUNDÁRIA -->
+        <div class="dash-sec-section-label" id="dash-sec-events-alerts-label" style="display:none;">Alertas de Eventos</div>
+        <div id="dash-sec-events-alerts-list"></div>
+
+        <div class="dash-sec-quick-box">
+          <div class="dash-sec-section-label">Ações Rápidas</div>
+          <!-- Criar Novo Evento -->
+          <button class="btn btn-primary btn-sm dash-quick-action-btn" onclick="openEventModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            Criar Evento
+          </button>
+          <!-- Editar Evento -->
+          <button class="btn btn-secondary btn-sm dash-quick-action-btn" onclick="openQuickEditEventModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            </svg>
+            Editar Evento
+          </button>
+          <!-- Fechar Evento -->
+          <button class="btn btn-secondary btn-sm dash-quick-action-btn" onclick="openQuickCloseEventModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+            Fechar Evento
+          </button>
+          <!-- Nova Movimentação -->
+          <button class="btn btn-secondary btn-sm dash-quick-action-btn" onclick="openMovementModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <polyline points="17 1 21 5 17 9"/>
+              <path d="M3 11V9a4 4 0 014-4h14"/>
+              <polyline points="7 23 3 19 7 15"/>
+              <path d="M21 13v2a4 4 0 01-4 4H3"/>
+            </svg>
+            Movimentação
+          </button>
+          <!-- Adicionar ao Estoque -->
+          <button class="btn btn-secondary btn-sm dash-quick-action-btn" onclick="openItemModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            Adicionar ao Estoque
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -462,57 +624,18 @@
     <!-- MAIN CONTENT -->
     <main class="main-content" id="main-content">
 
-      <!-- ALERT BANNER -->
-      <div class="alert-banner" id="alert-banner" style="display:none;">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10" />
-          <line x1="12" y1="8" x2="12" y2="12" />
-          <line x1="12" y1="16" x2="12.01" y2="16" />
-        </svg>
-        <span id="alert-banner-text">Atenção: itens com estoque crítico!</span>
-        <button onclick="navigate('inventory')" class="alert-banner-btn">Ver Estoque</button>
-        <button onclick="document.getElementById('alert-banner').style.display='none'" class="alert-close"></button>
-      </div>
-
       <!-- ==================== DASHBOARD PAGE ==================== -->
       <div id="page-dashboard" class="page active">
-        <div class="page-header">
-          <div>
-            <h2>Dashboard</h2>
-            <p style="font-size:0.875rem; color:var(--text-muted); margin-top:2px;">
-              Central estratégica de estoque, finanças, insumos e fechamento de eventos.
-            </p>
-          </div>
+        <div class="page-header page-header-dashboard">
           <span class="page-date" id="dash-date"></span>
         </div>
 
-        <!-- Segmented Tab Navigation for Dashboard -->
-        <div class="dash-tabs-bar" id="dash-tabs-bar">
-          <button type="button" class="dash-tab-btn active" data-subtab="overview" onclick="switchDashSubtab('overview', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-            Visão Geral
-          </button>
-          <button type="button" class="dash-tab-btn" data-subtab="financial" onclick="switchDashSubtab('financial', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
-            Financeiro
-          </button>
-          <button type="button" class="dash-tab-btn" data-subtab="charts" onclick="switchDashSubtab('charts', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-            Gráficos de Insumos
-          </button>
-          <button type="button" class="dash-tab-btn" data-subtab="movements" onclick="switchDashSubtab('movements', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
-            Movimentações
-          </button>
-          <button type="button" class="dash-tab-btn" data-subtab="event-report" onclick="switchDashSubtab('event-report', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            Relatório de Evento
-          </button>
-        </div>
+        <!-- Tab bar removida — navegação agora exclusiva pela navbar lateral -->
 
-        <!-- 1. SUBTAB: VISÃO GERAL -->
+        <!-- 1. SUBTAB: RESUMO (CENTRAL ESTRATÉGICA UNIFICADA) -->
         <div id="dash-subtab-overview" class="dash-subtab">
-          <div class="stats-grid">
+          <!-- Top Stats Bar (sem alerta crítico — duplicação removida) -->
+          <div class="stats-grid stats-grid-resumo">
             <div class="stat-card">
               <div class="stat-icon brown">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -525,19 +648,6 @@
               </div>
             </div>
             <div class="stat-card">
-              <div class="stat-icon red">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="8" x2="12" y2="12" />
-                  <line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-              </div>
-              <div class="stat-info">
-                <span class="stat-label">Alertas Críticos</span>
-                <span class="stat-value" id="stat-alerts">0</span>
-              </div>
-            </div>
-            <div class="stat-card">
               <div class="stat-icon green">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="12" y1="1" x2="12" y2="23" />
@@ -545,7 +655,7 @@
                 </svg>
               </div>
               <div class="stat-info">
-                <span class="stat-label">Valor Total em Estoque</span>
+                <span class="stat-label">Valor em Estoque</span>
                 <span class="stat-value" id="stat-total-value">R$ 0,00</span>
               </div>
             </div>
@@ -565,64 +675,344 @@
             </div>
           </div>
 
-          <!-- Critical stock alert table -->
-          <div class="section-card" id="dash-alerts-section" style="display:none;">
-            <div class="section-header">
-              <h3>Itens com Estoque Crítico</h3>
+          <!-- RESUMO POR I.A. -->
+          <section class="dash-ai-card" id="dash-ai-summary-card">
+            <div class="dash-ai-header">
+              <div class="dash-ai-title-wrap">
+                <div class="dash-ai-icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M8 12h8"/>
+                    <path d="M12 8v8"/>
+                  </svg>
+                </div>
+                <div class="dash-ai-title-text">
+                  <h3>Resumo por I.A.</h3>
+                  <p>Custos, eventos, insumos e estoque em uma visão consolidada.</p>
+                </div>
+              </div>
+              <div class="dash-ai-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-dash-ai" onclick="renderDashAiSummary(true)" title="Recalcular análise inteligente">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                    <polyline points="23 4 23 10 17 10"/>
+                    <polyline points="1 20 1 14 7 14"/>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                  </svg>
+                  <span>Atualizar Análise</span>
+                </button>
+              </div>
             </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Produto</th>
-                    <th>Categoria</th>
-                    <th>Atual</th>
-                    <th>Mínimo</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody id="dash-alerts-tbody"></tbody>
-              </table>
+
+            <!-- OS 4 PILARES DO RESUMO GERAL: GASTOS, EVENTOS, INSUMOS, ESTOQUE -->
+            <div class="dash-ai-pillars-grid">
+              <!-- Pilar 1: Gastos -->
+              <div class="dash-ai-pillar-card" id="ai-pillar-gastos">
+                <div class="dash-ai-pillar-header">
+                  <span class="dash-ai-pillar-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="12" y1="1" x2="12" y2="23"/>
+                      <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>
+                    </svg>
+                    Gastos
+                  </span>
+                  <span class="badge badge-outline" id="ai-gastos-badge">Consumo</span>
+                </div>
+                <div class="dash-ai-pillar-value" id="ai-gastos-val">R$ 0,00</div>
+                <div class="dash-ai-pillar-insight" id="ai-gastos-desc">Calculando despesas consolidadas em operações...</div>
+              </div>
+
+              <!-- Pilar 2: Eventos -->
+              <div class="dash-ai-pillar-card" id="ai-pillar-eventos">
+                <div class="dash-ai-pillar-header">
+                  <span class="dash-ai-pillar-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="4" width="18" height="18" rx="2"/>
+                      <line x1="16" y1="2" x2="16" y2="6"/>
+                      <line x1="8" y1="2" x2="8" y2="6"/>
+                      <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    Eventos
+                  </span>
+                  <span class="badge badge-outline" id="ai-eventos-badge">Operações</span>
+                </div>
+                <div class="dash-ai-pillar-value" id="ai-eventos-val">0</div>
+                <div class="dash-ai-pillar-insight" id="ai-eventos-desc">Analisando histórico e eventos ativos...</div>
+              </div>
+
+              <!-- Pilar 3: Insumos -->
+              <div class="dash-ai-pillar-card" id="ai-pillar-insumos">
+                <div class="dash-ai-pillar-header">
+                  <span class="dash-ai-pillar-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    </svg>
+                    Insumos
+                  </span>
+                  <span class="badge badge-outline" id="ai-insumos-badge">Top Insumo</span>
+                </div>
+                <div class="dash-ai-pillar-value" id="ai-insumos-val">—</div>
+                <div class="dash-ai-pillar-insight" id="ai-insumos-desc">Mapeando insumos com maior rotatividade...</div>
+              </div>
+
+              <!-- Pilar 4: Estoque -->
+              <div class="dash-ai-pillar-card" id="ai-pillar-estoque">
+                <div class="dash-ai-pillar-header">
+                  <span class="dash-ai-pillar-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+                    </svg>
+                    Estoque
+                  </span>
+                  <span class="badge badge-outline" id="ai-estoque-badge">Patrimônio</span>
+                </div>
+                <div class="dash-ai-pillar-value" id="ai-estoque-val">R$ 0,00</div>
+                <div class="dash-ai-pillar-insight" id="ai-estoque-desc">Verificando integridade física e saldo financeiro...</div>
+              </div>
+            </div>
+
+            <!-- EXPLICAÇÃO DETALHADA POR EVENTO -->
+            <div class="dash-ai-explainer-section">
+              <div class="dash-ai-explainer-header">
+                <h4>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18" style="color:var(--brown-mid);">
+                    <circle cx="11" cy="11" r="8"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                  </svg>
+                  Selecionar evento
+                </h4>
+              </div>
+
+              <div class="dash-ai-explainer-form">
+                <select class="dash-ai-explainer-select" id="dash-ai-event-select">
+                  <option value="">Carregando eventos disponíveis...</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-dash-ai-explain" onclick="explainSpecificEventWithAi()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M9 12h6"/>
+                  </svg>
+                  <span>Gerar Resumo</span>
+                </button>
+              </div>
+
+              <!-- RESULTADO DO EVENTO SELECIONADO -->
+              <div class="dash-ai-explanation-result" id="dash-ai-explanation-result">
+                <!-- Preenchido dinamicamente via JS -->
+              </div>
+            </div>
+          </section>
+
+          <!-- OS TRÊS BLOCOS PRINCIPAIS E EXPANSÍVEIS DO RESUMO -->
+          <div class="resumo-blocks-container">
+
+            <!-- BLOCO 1 — EVENTOS (Gestão Direta: Concluídos & Em Acompanhamento) -->
+            <section class="expandable-block" id="block-events">
+              <div class="block-header">
+                <div class="block-header-title">
+                  <div class="block-icon-badge brown">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <line x1="16" y1="2" x2="16" y2="6" />
+                      <line x1="8" y1="2" x2="8" y2="6" />
+                      <line x1="3" y1="10" x2="21" y2="10" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="block-title">Eventos & Acompanhamento</h3>
+                    <span class="block-sub-hint">Gerencie, edite, altere, finalize e dê baixa diretamente aqui</span>
+                  </div>
+                </div>
+                <div class="block-header-actions">
+                  <button type="button" class="btn btn-primary btn-xs" onclick="event.stopPropagation(); openEventModal();">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13">
+                      <line x1="12" y1="5" x2="12" y2="19"/>
+                      <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    Novo Evento
+                  </button>
+                  <button type="button" class="block-expand-btn" onclick="toggleBlockExpand('block-events')" title="Expandir / Maximizar painel">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                      <polyline points="15 3 21 3 21 9"/>
+                      <polyline points="9 21 3 21 3 15"/>
+                      <line x1="21" y1="3" x2="14" y2="10"/>
+                      <line x1="3" y1="21" x2="10" y2="14"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="block-close-btn" onclick="collapseBlock('block-events')" title="Fechar e minimizar (X)">&times;</button>
+                </div>
+              </div>
+
+              <!-- Filtros Rápidos do Bloco 1 -->
+              <div class="block-filter-strip">
+                <button type="button" class="block-filter-pill active" data-resumo-filter="all" onclick="filterResumoEvents('all', this)">
+                  Todos (<span id="resumo-count-all">0</span>)
+                </button>
+                <button type="button" class="block-filter-pill" data-resumo-filter="pending" onclick="filterResumoEvents('pending', this)">
+                  Acompanhamento (<span id="resumo-count-pending">0</span>)
+                </button>
+                <button type="button" class="block-filter-pill" data-resumo-filter="closed" onclick="filterResumoEvents('closed', this)">
+                  Concluídos (<span id="resumo-count-closed">0</span>)
+                </button>
+
+                <!-- Campo de busca visível quando expandido -->
+                <div class="block-search-wrap" id="resumo-events-search-wrap">
+                  <input type="text" id="resumo-events-search" placeholder="Buscar por evento, local ou responsável..." oninput="onResumoEventsSearch(this.value)" />
+                </div>
+              </div>
+
+              <div class="block-body" id="block-events-body">
+                <div class="resumo-events-grid" id="resumo-events-list">
+                  <p class="empty-msg">Carregando eventos...</p>
+                </div>
+              </div>
+            </section>
+
+            <!-- LINHA DUPLA: BLOCO 2 (GRÁFICO) & BLOCO 3 (FECHAMENTO / MOVIMENTAÇÕES) -->
+            <div class="resumo-dual-row">
+
+              <!-- BLOCO 2 — GRÁFICO (EXCLUSIVO INSUMOS: CAFÉ, LEITE, AÇÚCAR, COPOS...) -->
+              <section class="expandable-block" id="block-chart">
+                <div class="block-header">
+                  <div class="block-header-title">
+                    <div class="block-icon-badge amber">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="20" x2="18" y2="10"/>
+                        <line x1="12" y1="20" x2="12" y2="4"/>
+                        <line x1="6" y1="20" x2="6" y2="14"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="block-title">Gráfico</h3>
+                    </div>
+                  </div>
+                  <div class="block-header-actions">
+                    <select id="resumo-chart-metric" class="filter-select select-xs" onchange="renderResumoChart()">
+                      <option value="consumption">Consumo por Eventos</option>
+                      <option value="stock">Estoque Atual de Insumos</option>
+                      <option value="value">Valor Financeiro em Insumos</option>
+                    </select>
+                    <button type="button" class="block-expand-btn" onclick="toggleBlockExpand('block-chart')" title="Expandir / Maximizar painel">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                        <polyline points="15 3 21 3 21 9"/>
+                        <polyline points="9 21 3 21 3 15"/>
+                        <line x1="21" y1="3" x2="14" y2="10"/>
+                        <line x1="3" y1="21" x2="10" y2="14"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="block-close-btn" onclick="collapseBlock('block-chart')" title="Fechar e minimizar (X)">&times;</button>
+                  </div>
+                </div>
+
+                <div class="block-body" id="block-chart-body">
+                  <div class="chart-summary-chips" id="resumo-chart-chips">
+                    <!-- Cards resumidos de insumos chave (Café, Açúcar, Leite, Copos, etc.) -->
+                  </div>
+                  <div class="chart-canvas-wrapper" style="position:relative; min-height:260px; height:260px;">
+                    <canvas id="resumo-insumos-chart"></canvas>
+                  </div>
+
+                  <!-- Tabela detalhada de insumos exibida ao expandir -->
+                  <div class="resumo-chart-expanded-table" id="resumo-chart-expanded-table" style="display:none; margin-top:20px;">
+                    <h4 style="margin:0 0 10px 0; font-size:0.95rem; color:var(--brown-dark);">Detalhamento de Insumos Movimentados</h4>
+                    <div class="table-wrap">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th>Insumo</th>
+                            <th>Unidade</th>
+                            <th>Estoque Atual</th>
+                            <th>Último Preço</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody id="resumo-insumos-table-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- BLOCO 3 — FECHAMENTO & MOVIMENTAÇÕES -->
+              <section class="expandable-block" id="block-report-movs">
+                <div class="block-header">
+                  <div class="block-header-title">
+                    <div class="block-icon-badge green">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                        <polyline points="10 9 9 9 8 9"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="block-title">Fechamento</h3>
+                      <span class="block-sub-hint">Auditoria de consumo por evento e entradas/saídas</span>
+                    </div>
+                  </div>
+                  <div class="block-header-actions">
+                    <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); openMovementModal();">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
+                        <polyline points="17 1 21 5 17 9"/>
+                        <path d="M3 11V9a4 4 0 014-4h14"/>
+                        <polyline points="7 23 3 19 7 15"/>
+                        <path d="M21 13v2a4 4 0 01-4 4H3"/>
+                      </svg>
+                      Nova Mov.
+                    </button>
+                    <button type="button" class="block-expand-btn" onclick="toggleBlockExpand('block-report-movs')" title="Expandir / Maximizar painel">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                        <polyline points="15 3 21 3 21 9"/>
+                        <polyline points="9 21 3 21 3 15"/>
+                        <line x1="21" y1="3" x2="14" y2="10"/>
+                        <line x1="3" y1="21" x2="10" y2="14"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="block-close-btn" onclick="collapseBlock('block-report-movs')" title="Fechar e minimizar (X)">&times;</button>
+                  </div>
+                </div>
+
+                <div class="block-body" id="block-report-movs-body">
+                  <!-- Seletor de Evento para Auditoria Imediata -->
+                  <div class="resumo-audit-select-wrap">
+                    <label for="resumo-audit-event-select" style="font-size:0.8rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">
+                      Auditoria de Evento:
+                    </label>
+                    <select id="resumo-audit-event-select" class="filter-select" style="width:100%;" onchange="renderResumoEventAudit(this.value)">
+                      <option value="">Selecione um evento para auditar...</option>
+                    </select>
+                  </div>
+
+                  <!-- Caixa de auditoria rápida calculada -->
+                  <div class="resumo-audit-box" id="resumo-audit-summary-box">
+                    <p style="font-size:0.85rem; color:var(--text-muted); margin:0; text-align:center;">Selecione um evento acima para conferir o consumo real e custos calculados.</p>
+                  </div>
+
+                  <!-- Lista de Movimentações Rápidas -->
+                  <div class="resumo-movs-section">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                      <span style="font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Últimas Movimentações</span>
+                      <button type="button" class="btn btn-ghost btn-xs" onclick="switchDashSubtab('movements')">Ver todas &rarr;</button>
+                    </div>
+                    <div id="resumo-mini-movs-list" class="resumo-mini-movs-list">
+                      <!-- Movimentações recentes renderizadas dinamicamente -->
+                    </div>
+                  </div>
+                </div>
+              </section>
+
             </div>
           </div>
 
-          <!-- Recent movements -->
-          <div class="section-card">
-            <div class="section-header">
-              <h3>Últimas Movimentações</h3>
-              <button class="btn btn-ghost btn-sm" onclick="switchDashSubtab('movements')">Ver todas</button>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Produto</th>
-                    <th>Tipo</th>
-                    <th>Quantidade</th>
-                    <th>Observação</th>
-                  </tr>
-                </thead>
-                <tbody id="dash-movements-tbody">
-                  <tr>
-                    <td colspan="5" class="empty-cell">Nenhuma movimentação ainda</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Recent events -->
-          <div class="section-card">
-            <div class="section-header">
-              <h3>Eventos Recentes</h3>
-              <button class="btn btn-ghost btn-sm" onclick="navigate('events')">Ver todos</button>
-            </div>
-            <div id="dash-events-list" class="events-mini-list">
-              <p class="empty-msg">Nenhum evento cadastrado</p>
-            </div>
+          <!-- Elementos preservados ocultos para retrocompatibilidade com scripts legados -->
+          <div style="display:none;">
+            <tbody id="dash-movements-tbody"></tbody>
+            <div id="dash-events-list"></div>
           </div>
         </div>
+
+        <!-- BACKDROP GLOBAL PARA BLOCOS EXPANDIDOS -->
+        <div class="block-expand-backdrop" id="block-expand-backdrop" onclick="collapseActiveBlock()"></div>
 
         <!-- 2. SUBTAB: FINANCEIRO -->
         <div id="dash-subtab-financial" class="dash-subtab" style="display:none;">
@@ -1189,13 +1579,6 @@
               </svg>
               Exportar Excel
             </button>
-            <button class="btn btn-outline" onclick="generateCollaboratorLink()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="16" height="16">
-                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
-              </svg>
-              Enviar link para colaborador
-            </button>
             <button class="btn btn-primary" onclick="openEventModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -1258,165 +1641,419 @@
         </div>
       </div>
 
-      <!-- ==================== ORGANIZATION PAGE ==================== -->
-      <div id="page-organization" class="page">
+      <!-- ==================== SETTINGS PAGE ==================== -->
+      <div id="page-settings" class="page">
         <div class="page-header">
           <div>
-            <h2>Organização & Equipe</h2>
+            <h2>CONFIGURAÇÕES</h2>
             <p style="font-size:0.875rem; color:var(--text-muted); margin-top:2px;">
-              Gerencie os colaboradores da organização e defina exatamente o que cada membro pode visualizar e operar no sistema.
+              Gerenciamento de perfil, credenciais da conta, membros da organização e auditoria de ações.
             </p>
-          </div>
-          <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button class="btn btn-outline" onclick="copyOrganizationInviteLink()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
-              </svg>
-              Copiar Link de Convite
-            </button>
-            <button class="btn btn-primary" onclick="openMemberModal()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              Convidar Membro
-            </button>
           </div>
         </div>
 
-        <!-- Nome / Identidade da Organização -->
-        <div class="section-card" style="margin-bottom:20px; border-left: 4px solid var(--brown-dark);">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
-            <div style="flex:1; min-width:240px;">
-              <h3 style="margin:0 0 4px 0; font-size:1.05rem; display:flex; align-items:center; gap:8px;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-                Nome da Organização no Menu
-              </h3>
-              <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">
-                Defina o nome da sua empresa para aparecer no menu lateral (ex: <strong>Kafé Itinerante</strong>) em vez de "Organização".
-              </p>
+        <!-- Segmented Tab Bar -->
+        <div class="settings-tab-bar">
+          <button type="button" class="settings-tab-btn active" id="btn-tab-profile" onclick="switchSettingsTab('profile')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+            <span>Perfil</span>
+          </button>
+          <button type="button" class="settings-tab-btn" id="btn-tab-account" onclick="switchSettingsTab('account')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0110 0v4"/>
+            </svg>
+            <span>Conta & Segurança</span>
+          </button>
+          <button type="button" class="settings-tab-btn" id="btn-tab-org" onclick="switchSettingsTab('org')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M23 21v-2a4 4 0 00-3-3.87"/>
+              <path d="M16 3.13a4 4 0 010 7.75"/>
+            </svg>
+            <span>Organização</span>
+          </button>
+          <button type="button" class="settings-tab-btn" id="btn-tab-history" onclick="switchSettingsTab('history')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+            <span>Histórico</span>
+          </button>
+          <button type="button" class="settings-tab-btn" id="btn-tab-preferences" onclick="switchSettingsTab('preferences')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06A1.65 1.65 0 0015 19.4a1.65 1.65 0 00-1 .6V20a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-.6-1H4a2 2 0 010-4h.09a1.65 1.65 0 00.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-.6V4a2 2 0 014 0v.09a1.65 1.65 0 001 .51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001 .99H20a2 2 0 010 4h-.09a1.65 1.65 0 00-.51 1z"/>
+            </svg>
+            <span>Preferências</span>
+          </button>
+        </div>
+
+        <!-- PANE 1: PERFIL -->
+        <div class="settings-pane active" id="settings-pane-profile">
+          <div class="profile-card-grid">
+            <!-- Left: Avatar Box & Presets -->
+            <div class="profile-avatar-box">
+              <div class="profile-big-avatar" id="settings-big-avatar">A</div>
+              <h4 style="margin:0 0 4px 0;" id="settings-profile-preview-name">Admin</h4>
+              <span style="font-size:0.8rem; color:var(--text-muted);" id="settings-profile-preview-role">Administrador</span>
+
+              <span class="avatar-presets-title">Imagem do perfil</span>
+              <div class="avatar-presets-grid">
+                <button type="button" class="avatar-preset-btn avatar-initial-btn" onclick="selectAvatarPreset('initials')" title="Usar inicial">Aa</button>
+              </div>
+
+              <div style="margin-top:16px; width:100%;">
+                <label for="settings-avatar-file" class="btn btn-outline btn-sm" style="width:100%; display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                  Enviar Foto
+                </label>
+                <input type="file" id="settings-avatar-file" accept="image/*" style="display:none;" onchange="handleAvatarFileUpload(event)">
+              </div>
             </div>
-            <div style="display:flex; gap:10px; align-items:center; flex:1; min-width:280px; max-width:420px;">
-              <input type="text" id="org-display-name-input" class="filter-select" style="flex:1; padding:8px 12px; font-weight:600;" placeholder="Ex: Kafé Itinerante" />
-              <button type="button" class="btn btn-primary btn-sm" onclick="saveOrganizationDisplayName()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                Salvar
+
+            <!-- Right: Profile Form Details -->
+            <div class="section-card">
+              <h3 style="margin:0 0 16px 0; font-size:1.05rem;">Informações Pessoais</h3>
+              <form id="settings-profile-form" onsubmit="event.preventDefault(); saveUserProfile();">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="settings-profile-name">Nome de Exibição</label>
+                    <input type="text" id="settings-profile-name" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="Seu nome ou apelido" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="settings-profile-role">Cargo / Função</label>
+                    <input type="text" id="settings-profile-role" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="Ex: Administrador, Barista Chefe, Gerente" />
+                  </div>
+                </div>
+
+                <div class="form-row" style="margin-top:14px;">
+                  <div class="form-group">
+                    <label for="settings-profile-phone">Telefone / WhatsApp</label>
+                    <input type="tel" id="settings-profile-phone" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="(11) 99999-9999" />
+                  </div>
+                  <div class="form-group">
+                    <label for="settings-profile-bio">Bio / Nota Pessoal</label>
+                    <input type="text" id="settings-profile-bio" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="Breve apresentação" />
+                  </div>
+                </div>
+
+          <div style="display:flex; justify-content:flex-end; margin-top:20px; gap:10px;">
+                  <button type="submit" class="btn btn-primary" id="btn-save-profile">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                      <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/>
+                      <polyline points="17 21 17 13 7 13 7 21"/>
+                      <polyline points="7 3 7 8 15 8"/>
+                    </svg>
+                    Salvar Alterações
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2.5: PREFERÊNCIAS DE EXIBIÇÃO -->
+        <div class="settings-pane" id="settings-pane-preferences">
+          <div class="section-card settings-preferences-card">
+            <h3 style="margin:0 0 6px 0; font-size:1.05rem;">Preferências de exibição</h3>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin:0 0 20px 0;">Ajuste a aparência do sistema para trabalhar com mais conforto.</p>
+            <div class="settings-preference-row">
+              <div>
+                <strong>Tema</strong>
+                <span>Escolha entre o modo escuro e o modo claro.</span>
+              </div>
+              <button type="button" class="btn btn-outline" id="theme-toggle-btn" onclick="toggleTheme()">
+                <span id="theme-toggle-icon"></span><span id="theme-toggle-label">Alternar tema</span>
+              </button>
+            </div>
+            <div class="settings-preference-row">
+              <div>
+                <strong>Tamanho do sistema</strong>
+                <span>Amplie textos e controles sem alterar seus dados.</span>
+              </div>
+              <select id="ui-scale-select" class="filter-select settings-scale-select" onchange="setUiScale(this.value)">
+                <option value="small">Menor</option>
+                <option value="normal">Padrão</option>
+                <option value="large">Maior</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: CONTA & SEGURANÇA -->
+        <div class="settings-pane" id="settings-pane-account">
+          <div class="account-info-grid">
+            <div class="account-info-card">
+              <span class="account-info-label">E-mail Cadastrado</span>
+              <span class="account-info-val" id="settings-account-email">admin@estoque.me</span>
+            </div>
+            <div class="account-info-card">
+              <span class="account-info-label">Identificador (UID)</span>
+              <span class="account-info-val" id="settings-account-uid" style="font-family:monospace; font-size:0.85rem;">—</span>
+            </div>
+            <div class="account-info-card">
+              <span class="account-info-label">Status da Autenticação</span>
+              <span class="account-info-val" style="color:var(--color-green, #22c55e); display:flex; align-items:center; gap:6px;">
+                <span style="width:8px; height:8px; border-radius:50%; background:#22c55e;"></span>
+                Autenticado & Conectado
+              </span>
+            </div>
+          </div>
+
+          <div class="section-card" style="margin-bottom:20px;">
+            <h3 style="margin:0 0 6px 0; font-size:1.05rem;">Segurança & Senha</h3>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin:0 0 16px 0;">Atualize suas credenciais de acesso ao sistema com segurança.</p>
+            <form id="settings-password-form" onsubmit="event.preventDefault(); saveAccountPassword();">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="settings-new-pass">Nova Senha</label>
+                  <input type="password" id="settings-new-pass" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="Mínimo de 6 caracteres" minlength="6" required />
+                </div>
+                <div class="form-group">
+                  <label for="settings-confirm-pass">Confirmar Nova Senha</label>
+                  <input type="password" id="settings-confirm-pass" class="filter-select" style="width:100%; padding:10px 14px;" placeholder="Repita a nova senha" minlength="6" required />
+                </div>
+              </div>
+              <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+                <button type="submit" class="btn btn-primary" id="btn-save-pass">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                    <path d="M7 11V7a5 5 0 0110 0v4"/>
+                  </svg>
+                  Atualizar Senha
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- PANE 3: ORGANIZAÇÃO (INTEGRADA DENTRO DE CONFIGURAÇÕES) -->
+        <div class="settings-pane" id="settings-pane-org">
+          <!-- Nome / Identidade da Organização -->
+          <div class="section-card" style="margin-bottom:20px; border-left: 4px solid var(--brown-dark);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
+              <div style="flex:1; min-width:240px;">
+                <h3 style="margin:0 0 4px 0; font-size:1.05rem; display:flex; align-items:center; gap:8px;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+                  Nome da Organização no Sistema
+                </h3>
+                <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">
+                  Defina o nome da sua empresa (ex: <strong>Kafé Itinerante</strong>) exibido no menu e relatórios.
+                </p>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center; flex:1; min-width:280px; max-width:420px;">
+                <input type="text" id="org-display-name-input" class="filter-select" style="flex:1; padding:8px 12px; font-weight:600;" placeholder="Ex: Kafé Itinerante" />
+                <button id="org-save-name" type="button" class="btn btn-primary btn-sm" onclick="saveOrganizationDisplayName()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-card organization-branding-card" style="margin-bottom:20px;">
+            <div class="organization-branding-header">
+              <div>
+                <h3 style="margin:0 0 4px 0; font-size:1.05rem;">Identidade visual da organização</h3>
+                <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">O administrador pode definir a foto e o banner exibidos para toda a equipe.</p>
+              </div>
+              <span class="admin-only-hint">Somente administrador</span>
+            </div>
+            <div class="organization-branding-grid">
+              <div>
+                <label>Foto da organização</label>
+              <div class="organization-logo-preview" id="organization-logo-preview">O</div>
+                <label for="organization-logo-file" class="btn btn-outline btn-sm branding-upload-label">Escolher foto</label>
+                <input type="file" id="organization-logo-file" accept="image/*" style="display:none;" onchange="handleOrganizationBrandingUpload(event, 'logo')">
+              </div>
+              <div>
+                <label>Banner da organização</label>
+                <div class="organization-banner-preview" id="organization-banner-preview">Banner</div>
+                <label for="organization-banner-file" class="btn btn-outline btn-sm branding-upload-label">Escolher banner</label>
+                <input type="file" id="organization-banner-file" accept="image/*" style="display:none;" onchange="handleOrganizationBrandingUpload(event, 'banner')">
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+              <button type="button" class="btn btn-primary" id="organization-branding-save" onclick="saveOrganizationBranding()">Salvar identidade visual</button>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; font-size:1.05rem;">Membros & Permissões da Equipe</h3>
+              <p style="margin:2px 0 0; font-size:0.85rem; color:var(--text-muted);">Visualização de colaboradores com acesso ao estoque e eventos.</p>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button id="org-copy-link-btn" class="btn btn-outline btn-sm" onclick="copyOrganizationInviteLink()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                  <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
+                </svg>
+                Copiar link da organização
               </button>
             </div>
           </div>
+
+          <div class="stats-grid" style="margin-bottom:24px;">
+            <div class="stat-card">
+              <div class="stat-icon brown">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 00-3-3.87" />
+                  <path d="M16 3.13a4 4 0 010 7.75" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Total de Membros</span>
+                <span class="stat-value" id="stat-org-total">0</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon green">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 14 14" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Membros Ativos</span>
+                <span class="stat-value" id="stat-org-active">0</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Administradores</span>
+                <span class="stat-value" id="stat-org-admins">1</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon red">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="4" width="18" height="18" rx="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                </svg>
+              </div>
+              <div class="stat-info">
+                <span class="stat-label">Eventos Atribuídos</span>
+                <span class="stat-value" id="stat-org-events">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input type="text" id="member-search" placeholder="Buscar por nome ou e-mail..." oninput="renderOrganizationMembers()" />
+            </div>
+            <select id="member-role-filter" onchange="renderOrganizationMembers()" class="filter-select">
+              <option value="">Todos os cargos</option>
+              <option value="admin">Administrador</option>
+              <option value="gerente">Gerente de Operações</option>
+              <option value="colaborador">Colaborador de Eventos</option>
+              <option value="estoquista">Operador de Estoque</option>
+              <option value="financeiro">Financeiro</option>
+              <option value="personalizado">Personalizado</option>
+            </select>
+          </div>
+
+          <div class="section-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Membro</th>
+                    <th>E-mail</th>
+                    <th>Cargo</th>
+                    <th>Status</th>
+                    <th>Permissões de Visualização</th>
+                    <th style="text-align:right;">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="organization-tbody">
+                  <!-- Populado dinamicamente via renderOrganizationMembers() -->
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
-        <div class="stats-grid" style="margin-bottom:24px;">
-          <div class="stat-card">
-            <div class="stat-icon brown">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 00-3-3.87" />
-                <path d="M16 3.13a4 4 0 010 7.75" />
-              </svg>
+        <!-- PANE 4: HISTÓRICO & AUDITORIA DE AÇÕES -->
+        <div class="settings-pane" id="settings-pane-history">
+          <div class="section-card" style="margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+              <div>
+                <h3 style="margin:0 0 4px 0; font-size:1.05rem;">Registro de Ações & Auditoria</h3>
+                <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">
+                  Acompanhe quem alterou, adicionou ou encerrou eventos, itens e movimentações no sistema.
+                </p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="exportAuditLogsCSV()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Exportar CSV
+              </button>
             </div>
-            <div class="stat-info">
-              <span class="stat-label">Total de Membros</span>
-              <span class="stat-value" id="stat-org-total">0</span>
+
+            <!-- Filtros de Histórico -->
+            <div class="audit-filter-bar">
+              <div class="search-wrap" style="flex:1; min-width:220px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input type="text" id="audit-search-input" placeholder="Filtrar histórico por usuário, item ou ação..." oninput="renderAuditLogs()" />
+              </div>
+              <select id="audit-category-filter" class="filter-select" onchange="renderAuditLogs()">
+                <option value="all">Todas as Categorias</option>
+                <option value="estoque">Estoque & Insumos</option>
+                <option value="evento">Eventos</option>
+                <option value="movimentacao">Movimentações</option>
+                <option value="perfil">Perfil & Conta</option>
+                <option value="organizacao">Organização</option>
+              </select>
             </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon green">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 14 14" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Membros Ativos</span>
-              <span class="stat-value" id="stat-org-active">0</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon amber">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Administradores</span>
-              <span class="stat-value" id="stat-org-admins">1</span>
-            </div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon red">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-              </svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Eventos Atribuídos</span>
-              <span class="stat-value" id="stat-org-events">0</span>
+
+            <!-- Lista de Logs de Auditoria -->
+            <div class="audit-logs-list" id="audit-logs-container">
+              <!-- Renderizado dinamicamente via renderAuditLogs() -->
             </div>
           </div>
         </div>
 
-        <div class="filter-bar">
-          <div class="search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input type="text" id="member-search" placeholder="Buscar por nome ou e-mail..." oninput="renderOrganizationMembers()" />
-          </div>
-          <select id="member-role-filter" onchange="renderOrganizationMembers()" class="filter-select">
-            <option value="">Todos os cargos</option>
-            <option value="admin">Administrador</option>
-            <option value="gerente">Gerente de Operações</option>
-            <option value="colaborador">Colaborador de Eventos</option>
-            <option value="estoquista">Operador de Estoque</option>
-            <option value="financeiro">Financeiro</option>
-            <option value="personalizado">Personalizado</option>
-          </select>
-        </div>
-
-        <div class="section-card">
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Membro</th>
-                  <th>E-mail</th>
-                  <th>Cargo</th>
-                  <th>Status</th>
-                  <th>Permissões de Visualização</th>
-                  <th style="text-align:right;">Ações</th>
-                </tr>
-              </thead>
-              <tbody id="organization-tbody">
-                <!-- Populado dinamicamente via renderOrganizationMembers() -->
-              </tbody>
-            </table>
-          </div>
-        </div>
       </div>
+
+      <!-- Preservação de compatibilidade para buscas legadas por ID -->
+      <div id="page-organization" style="display:none;"></div>
 
       <!-- ==================== AI PAGE ==================== -->
       <div id="page-ai" class="page">
         <div class="page-header">
           <h2>I.A. &mdash; Assistente de Estoque</h2>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <select id="ai-model-select" class="filter-select" style="font-size:0.85rem; font-weight:600; padding:6px 12px;" title="Modelo de I.A.">
-              <option value="openai/gpt-oss-120b" selected>GPT OSS 120B (Recomendado)</option>
-              <option value="openai/gpt-oss-20b">GPT OSS 20B (Ultra-rápido)</option>
-              <option value="groq/compound">Groq Compound</option>
-              <option value="groq/compound-mini">Groq Compound Mini</option>
-              <option value="qwen/qwen3.6-27b">Qwen 3.6 27B</option>
-            </select>
-            <input type="password" id="ai-api-key-input" placeholder="Chave da API (gsk-...)" class="filter-select" style="min-width:240px; font-size:0.85rem;" />
-            <button class="btn btn-outline btn-sm" onclick="saveAiApiKey()">Salvar Chave</button>
-            <a href="https://console.groq.com/keys" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="font-size:0.82rem; color:var(--brown-dark);" title="Console de chaves">
-              Obter Chave ↗
-            </a>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="font-size:0.8rem; font-weight:600; padding:5px 12px; border-radius:20px; background:rgba(229,164,123,0.15); color:var(--brown-mid); border:1px solid rgba(229,164,123,0.3);">
+              ✦ GPT OSS 120B
+            </span>
           </div>
         </div>
 
@@ -1455,27 +2092,72 @@
 
     </main>
 
+    <!-- ==================== CENTRAL DE ALERTAS (GAVETA OFF-CANVAS) ==================== -->
+    <div class="alerts-drawer-backdrop" id="alerts-drawer-backdrop" onclick="closeAlertsCenter()"></div>
+    <aside class="alerts-drawer" id="alerts-drawer" aria-label="Central de Alertas">
+      <div class="alerts-drawer-header">
+        <div class="alerts-drawer-title-wrap">
+          <div class="alerts-drawer-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+          </div>
+          <div>
+            <h3 class="alerts-drawer-title">Central de Alertas</h3>
+            <span class="alerts-drawer-sub">Estoque crítico, eventos próximos e notificações</span>
+          </div>
+        </div>
+        <button type="button" class="alerts-drawer-close" onclick="closeAlertsCenter()" title="Fechar painel">&times;</button>
+      </div>
+
+      <div class="alerts-drawer-tabs">
+        <button type="button" class="alerts-drawer-tab active" id="tab-btn-crit" onclick="switchAlertsDrawerTab('crit')">
+          <span>Estoque Crítico</span>
+          <span class="alerts-tab-badge badge-crit" id="alerts-tab-badge-crit">0</span>
+        </button>
+        <button type="button" class="alerts-drawer-tab" id="tab-btn-events" onclick="switchAlertsDrawerTab('events')">
+          <span>Eventos</span>
+          <span class="alerts-tab-badge badge-warn" id="alerts-tab-badge-events">0</span>
+        </button>
+        <button type="button" class="alerts-drawer-tab" id="tab-btn-all" onclick="switchAlertsDrawerTab('all')">
+          <span>Todos</span>
+          <span class="alerts-tab-badge" id="alerts-tab-badge-all">0</span>
+        </button>
+      </div>
+
+      <div class="alerts-drawer-body" id="alerts-drawer-body">
+        <p class="empty-msg" style="text-align:center; padding:30px 10px;">Carregando alertas do sistema...</p>
+      </div>
+
+      <div class="alerts-drawer-footer">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="navigate('inventory'); closeAlertsCenter();" style="flex:1;">
+          Ver Estoque Geral
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="navigate('events'); closeAlertsCenter();" style="flex:1;">
+          Ver Eventos
+        </button>
+      </div>
+    </aside>
+
     <!-- ==================== FLOATING AI CHAT WIDGET ==================== -->
     <div id="floating-ai-container" class="floating-ai-pos-left">
       <!-- Top banner shown only during element inspector mode -->
       <div id="floating-ai-inspector-banner" style="display:none;">
         <div class="inspector-banner-content">
-          <span class="inspector-pulse-icon">🎯</span>
+          <span class="inspector-pulse-icon"></span>
           <span><strong>Modo Seleção:</strong> Clique em qualquer evento, item, card ou tabela na tela.</span>
           <button type="button" class="btn btn-sm btn-ghost" onclick="cancelElementInspector()" style="color:#fff; border:1px solid rgba(255,255,255,0.4); margin-left:12px; padding:2px 8px; font-size:0.75rem;">Cancelar (ESC)</button>
         </div>
       </div>
 
-      <!-- Floating Trigger Bubble -->
-      <button type="button" id="floating-ai-btn" onclick="toggleFloatingAi()" title="Assistente I.A. Flutuante">
-        <div class="floating-ai-btn-pulse"></div>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
-          <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
-          <line x1="9.5" y1="9" x2="9.51" y2="9"/>
-          <line x1="14.5" y1="9" x2="14.51" y2="9"/>
-          <line x1="9" y1="13" x2="15" y2="13"/>
+      <!-- Floating Trigger -->
+      <button type="button" id="floating-ai-btn" onclick="toggleFloatingAi()" title="Abrir resumo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+          <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+          <path d="M8 9h8"/>
+          <path d="M8 13h5"/>
         </svg>
-        <span class="floating-ai-badge">I.A.</span>
       </button>
 
       <!-- Floating Chat Window (Instagram Style) -->
@@ -1485,16 +2167,15 @@
           <div class="floating-ai-title-wrap">
             <div class="floating-ai-avatar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <path d="M12 2a8 8 0 0 0-8 8c0 3.3 2 6.1 4.9 7.3V19a2 2 0 0 0 2 2h2.2a2 2 0 0 0 2-2v-1.7c2.9-1.2 4.9-4 4.9-7.3a8 8 0 0 0-8-8z"/>
-                <line x1="9.5" y1="9" x2="9.51" y2="9"/>
-                <line x1="14.5" y1="9" x2="14.51" y2="9"/>
-                <line x1="9" y1="13" x2="15" y2="13"/>
+                <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+                <path d="M8 9h8"/>
+                <path d="M8 13h5"/>
               </svg>
               <span class="floating-ai-online-dot"></span>
             </div>
             <div>
-              <h4 class="floating-ai-title">Assistente I.A.</h4>
-              <span class="floating-ai-subtitle" id="floating-ai-model-tag">Estoque & Eventos em Tempo Real</span>
+              <h4 class="floating-ai-title">Resumo</h4>
+              <span class="floating-ai-subtitle" id="floating-ai-model-tag">Estoque e eventos</span>
             </div>
           </div>
           <div class="floating-ai-controls">
@@ -1518,7 +2199,7 @@
 
         <!-- Context Chip -->
         <div id="floating-ai-context-chip" class="floating-context-chip" style="display:none;">
-          <span class="context-chip-icon">📌</span>
+          <span class="context-chip-icon"></span>
           <div class="context-chip-text" id="floating-context-chip-text">Elemento selecionado</div>
           <button type="button" class="context-chip-clear" onclick="clearFloatingContext()" title="Remover contexto">✕</button>
         </div>
@@ -1526,7 +2207,7 @@
         <!-- Messages thread -->
         <div id="floating-ai-messages" class="floating-ai-messages">
           <div class="ai-msg ai-msg-assistant">
-            <p>Olá! Posso te ajudar em tempo real sem você precisar sair da página. Clique em <strong>"Selecionar elemento na tela"</strong> para apontar qualquer evento, insumo ou número e me perguntar sobre!</p>
+            <p>Use este painel para consultar informações da tela atual. Você pode selecionar um evento, insumo ou número e fazer uma pergunta sobre ele.</p>
           </div>
         </div>
 

@@ -361,11 +361,6 @@ async function init() {
       return;
     }
 
-    try {
-      const itemSnap = await getDocs(collection(db, 'organizations', orgParam, 'items'));
-      itemsCatalog = itemSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    } catch(e) {}
-
     if (!eventParam) {
       await handleMissingParam();
       return;
@@ -396,7 +391,7 @@ async function loadEventByIdOrToken(param) {
   // 2. Token lookup
   if (!currentEventDoc) {
     try {
-      const qSnap = await getDocs(query(eventsCol, where('token', '==', param)));
+      const qSnap = await getDocs(query(eventsCol, where('token', '==', param), where('publicAccess', '==', true)));
       if (!qSnap.empty) {
         currentEventDoc = qSnap.docs[0];
         currentEventRef = currentEventDoc.ref;

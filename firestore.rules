@@ -2,90 +2,136 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ── Helpers ────────────────────────────────────────────────
-
-    function isLoggedIn() {
-      return request.auth != null;
+    function isLoggedIn() { return request.auth != null; }
+    function isAnonymous() {
+      return isLoggedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
-
-    function isOwnUserDoc(userId) {
-      return isLoggedIn() && request.auth.uid == userId;
-    }
-
-    function isAdmin() {
-      return isLoggedIn()
-        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
-        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'admin';
-    }
-
-    // Verifica se o usuário logado pertence à organização pelo campo organizationId no doc del usuario
-    function belongsToOrg(orgId) {
-      return isLoggedIn()
-        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
-        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.organizationId == orgId;
-    }
-
-    // Verifica se o usuário é dono da organização (fallback quando usuarios/{uid} ainda não tem organizationId)
+    function isOwnUserDoc(userId) { return isLoggedIn() && request.auth.uid == userId; }
+    function userExists() { return isLoggedIn() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)); }
+    function userOrgId() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.organizationId; }
+    function belongsToOrg(orgId) { return userExists() && userOrgId() == orgId; }
     function isOrgOwner(orgId) {
       return isLoggedIn()
         && exists(/databases/$(database)/documents/organizations/$(orgId))
         && get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
     }
-
-    // Pertence OU é dono — usado para acessar subcoleções
-    function canAccessOrg(orgId) {
-      return belongsToOrg(orgId) || isOrgOwner(orgId);
+    function isAdminForOrg(orgId) {
+      return isOrgOwner(orgId)
+        || (belongsToOrg(orgId)
+          && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'admin');
     }
-
-    function isOrgAdmin(orgId) {
-      return canAccessOrg(orgId) && isAdmin();
+    function isInviteValid(inviteId, orgId) {
+      return isLoggedIn()
+        && inviteId is string
+        && exists(/databases/$(database)/documents/organization_invites/$(inviteId))
+        && get(/databases/$(database)/documents/organization_invites/$(inviteId)).data.status == 'active'
+        && get(/databases/$(database)/documents/organization_invites/$(inviteId)).data.role == 'colaborador'
+        && get(/databases/$(database)/documents/organization_invites/$(inviteId)).data.organizationId == orgId;
     }
-
-    // ── Usuários ───────────────────────────────────────────────
+    function isAssignedEvent(orgId) {
+      return belongsToOrg(orgId)
+        && resource.data.memberUserIds is list
+        && resource.data.memberUserIds.hasAny([request.auth.uid]);
+    }
+    function isAllowedItem(orgId) {
+      return belongsToOrg(orgId)
+        && resource.data.allowedUserIds is list
+        && resource.data.allowedUserIds.hasAny([request.auth.uid]);
+    }
+    function isAllowedAsset(orgId) {
+      return belongsToOrg(orgId)
+        && resource.data.allowedUserIds is list
+        && resource.data.allowedUserIds.hasAny([request.auth.uid]);
+    }
+    function isLinkedMember(userId, orgId) {
+      return exists(/databases/$(database)/documents/organization_members/$(orgId + '__' + userId))
+        && get(/databases/$(database)/documents/organization_members/$(orgId + '__' + userId)).data.userId == userId
+        && get(/databases/$(database)/documents/organization_members/$(orgId + '__' + userId)).data.role == 'colaborador';
+    }
+    function canJoinAsCollaborator(orgId) {
+      return userExists()
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'colaborador'
+        && (!get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.keys().hasAny(['organizationId'])
+          || userOrgId() == orgId);
+    }
 
     match /usuarios/{userId} {
-      allow read: if isLoggedIn();
-      allow create: if isOwnUserDoc(userId);
-      allow update: if isOwnUserDoc(userId) || isAdmin();
-      allow delete: if isAdmin();
+      allow read: if isLoggedIn() && (isOwnUserDoc(userId) || isAdminForOrg(resource.data.organizationId));
+      allow create: if isOwnUserDoc(userId)
+        && (request.resource.data.role == 'colaborador' || isOrgOwner(request.resource.data.organizationId));
+      allow update: if isAdminForOrg(resource.data.organizationId)
+        || (isOwnUserDoc(userId)
+          && request.resource.data.role == resource.data.role
+          && ((!resource.data.keys().hasAny(['organizationId'])
+            && !request.resource.data.keys().hasAny(['organizationId']))
+            || request.resource.data.organizationId == resource.data.organizationId)
+          && request.resource.data.permissions == resource.data.permissions)
+        || (isOwnUserDoc(userId)
+          && request.resource.data.role == 'colaborador'
+          && isLinkedMember(userId, request.resource.data.organizationId));
+      allow delete: if isOwnUserDoc(userId) || isAdminForOrg(resource.data.organizationId);
     }
-
-    // ── Organizações (metadados) ───────────────────────────────
 
     match /organizations/{orgId} {
-      allow read: if isLoggedIn();
-      allow create: if isLoggedIn();
-      allow update, delete: if canAccessOrg(orgId);
+      allow read: if isOrgOwner(orgId) || belongsToOrg(orgId);
+      allow create: if isLoggedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.accessCode is string
+        && request.resource.data.accessCode.matches('^[0-9]{20}$');
+      allow update, delete: if isAdminForOrg(orgId);
 
-      // ── Subcoleções isoladas por organização (multi-tenant) ──
-
-      match /items/{doc} {
-        allow read, write: if canAccessOrg(orgId);
+      match /items/{itemId} {
+        allow read: if isAdminForOrg(orgId) || isAllowedItem(orgId);
+        allow create, update, delete: if isAdminForOrg(orgId);
       }
-
-      match /events/{doc} {
-        allow read: if canAccessOrg(orgId);
-        allow update: if canAccessOrg(orgId)
-          || (isLoggedIn() && request.resource.data.status == 'returned_pending');
-        allow create, delete: if canAccessOrg(orgId);
+      match /events/{eventId} {
+        allow read: if isAdminForOrg(orgId) || isAssignedEvent(orgId)
+          || (isAnonymous() && resource.data.publicAccess == true);
+        allow create, delete: if isAdminForOrg(orgId);
+        allow update: if isAdminForOrg(orgId)
+          || (isAnonymous()
+            && resource.data.publicAccess == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'items', 'status', 'publicNotes', 'returnedSubmittedAt'
+            ]));
       }
-
-      match /movements/{doc} {
-        allow read, write: if canAccessOrg(orgId);
+      match /movements/{movementId} {
+        allow read, write: if isAdminForOrg(orgId);
       }
-
-      match /assets/{doc} {
-        allow read, write: if canAccessOrg(orgId);
+      match /assets/{assetId} {
+        allow read: if isAdminForOrg(orgId) || isAllowedAsset(orgId);
+        allow create, update, delete: if isAdminForOrg(orgId);
       }
     }
 
-    // ── Membros da organização ─────────────────────────────────
+    match /organization_invites/{inviteId} {
+      allow get: if resource.data.status == 'active' && resource.data.role == 'colaborador';
+      allow list: if false;
+      allow create: if isAdminForOrg(request.resource.data.organizationId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.role == 'colaborador';
+      allow update, delete: if isAdminForOrg(resource.data.organizationId);
+    }
 
-    match /organization_members/{doc} {
-      allow read: if isLoggedIn();
-      allow create: if isLoggedIn();
-      allow update, delete: if isAdmin();
+    match /organization_members/{memberId} {
+      allow read: if isLoggedIn()
+        && (resource.data.userId == request.auth.uid
+          || resource.data.email == request.auth.token.email
+          || isAdminForOrg(resource.data.organizationId)
+          || belongsToOrg(resource.data.organizationId));
+      allow create: if isAdminForOrg(request.resource.data.organizationId)
+        || (request.resource.data.userId == request.auth.uid
+          && request.resource.data.role == 'colaborador'
+          && canJoinAsCollaborator(request.resource.data.organizationId)
+          && isInviteValid(request.resource.data.inviteId, request.resource.data.organizationId)
+          && memberId == request.resource.data.organizationId + '__' + request.auth.uid);
+      allow update: if isAdminForOrg(resource.data.organizationId)
+        || (isLoggedIn()
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'roleName', 'avatarData', 'phone', 'bio', 'updatedAt'
+          ]));
+      allow delete: if isAdminForOrg(resource.data.organizationId);
     }
   }
 }

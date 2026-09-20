@@ -78,12 +78,16 @@ let assets    = [];
 let selectedEventIds = new Set();
 let itemIdAliases = new Map();
 let organizationMembers = [];
+let currentUserProfile = {};
+let currentOrganizationProfile = {};
+let pendingOrganizationBranding = { logo: '', banner: '' };
 let currentEventTags = [];
 let currentEventMembers = [];
 let currentEventAttachments = [];
 let landingGlowCursor = null;
 let isLoadingLandingGlowCursor = false;
 let isShowingApp = false; // guard para evitar execuções paralelas de showApp()
+let isCreatingAccount = false; // aguarda perfil/convite antes do listener de auth carregar o app
 
 // ── Loading Overlay helpers ─────────────────────────────────
 function showLoadingOverlay(msg = 'Carregando seus dados…') {
@@ -343,6 +347,7 @@ function expose(name) {
   'toggleInventoryPreviewSelectAll','confirmImportInventoryExcel','changeInventoryPreviewCategory','filterInventoryPreviewByCategory',
   'updateItemCategoryQuick',
   'switchDashSubtab','switchExcelModalTab','toggleExcelEquipPreviewRow','toggleExcelEquipSelectAll','saveOrganizationDisplayName',
+  'setUiScale','handleOrganizationBrandingUpload','saveOrganizationBranding',
   'renderDashEventReport','exportCurrentEventReportExcel','sendCurrentReportToGroq','saveGroqApiKey','triggerGroqPrompt','triggerGroqCustomPrompt','copyGroqResponse',
   'deleteCategoryGroup','moveCategoryGroup',
   'toggleFloatingAi','toggleFloatingAiPosition','startElementInspector','cancelElementInspector','clearFloatingContext','sendFloatingAiMessage','sendFloatingQuick'
@@ -350,6 +355,24 @@ function expose(name) {
 
 // ── Theme (Dark / Light Mode) ──────────────────────────────
 let currentTheme = localStorage.getItem('estoque-me-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+function setUiScale(scale = 'normal') {
+  const valid = ['small', 'normal', 'large'].includes(scale) ? scale : 'normal';
+  const zoomByScale = { small: 0.85, normal: 1, large: 1.2 };
+  const zoom = zoomByScale[valid];
+  document.documentElement.dataset.uiScale = valid;
+  document.documentElement.style.setProperty('--ui-zoom', String(zoom));
+  document.documentElement.style.zoom = String(zoom);
+  if (document.body) {
+    document.body.dataset.uiScale = valid;
+    document.body.style.zoom = '';
+  }
+  localStorage.setItem('estoque-me-ui-scale', valid);
+  const select = document.getElementById('ui-scale-select');
+  if (select) select.value = valid;
+}
+
+setUiScale(localStorage.getItem('estoque-me-ui-scale') || 'normal');
 
 function applyTheme(theme) {
   currentTheme = theme;
@@ -397,6 +420,10 @@ function updateThemeIcons() {
   const btn2 = document.getElementById('theme-toggle-mobile-btn');
   if (btn1) btn1.innerHTML = isDark ? sunSvg : moonSvg;
   if (btn2) btn2.innerHTML = isDark ? sunSvg : moonSvg;
+  const prefIcon = document.getElementById('theme-toggle-icon');
+  const prefLabel = document.getElementById('theme-toggle-label');
+  if (prefIcon) prefIcon.innerHTML = isDark ? sunSvg : moonSvg;
+  if (prefLabel) prefLabel.textContent = isDark ? 'Usar modo claro' : 'Usar modo escuro';
 }
 
 // Inicializa o tema ao carregar a página
@@ -405,7 +432,14 @@ applyTheme(currentTheme);
 // ── Auth ───────────────────────────────────────────────────
 onAuthStateChanged(auth, user => {
   if (user) {
-    showApp(user);
+    // createUserWithEmailAndPassword autentica imediatamente. Durante o cadastro,
+    // o perfil e a associação do convite ainda precisam ser gravados primeiro.
+    if (isCreatingAccount) return;
+    showApp(user).then(() => {
+      const pending = localStorage.getItem('pendingOrganizationInvite');
+      const accepted = localStorage.getItem('pendingOrganizationInviteAccepted') === '1';
+      if (pending && !accepted) showOrganizationInviteView();
+    });
   } else {
     showLogin();
   }
@@ -425,11 +459,16 @@ function showLogin() {
   const appScreen = document.getElementById('app');
   if (appScreen) appScreen.style.display = 'none';
 
-  // Start with login menu ready, overlay closed
-  showAuthView('login');
+  // Convites pendentes continuam disponíveis durante login e cadastro.
+  const hasPendingInvite = Boolean(localStorage.getItem('pendingOrganizationInvite'));
+  if (hasPendingInvite) {
+    showOrganizationInviteView();
+  } else {
+    showAuthView('login');
+  }
   const overlay = document.getElementById('lp-auth-overlay');
   if (overlay) {
-    overlay.classList.remove('lp-panel-open');
+    overlay.classList.toggle('lp-panel-open', hasPendingInvite);
   }
 }
 
@@ -511,13 +550,14 @@ function lp_scrollHero() {
 }
 
 function showAuthView(view) {
-  const validViews = ['collaborator', 'organization', 'login'];
+  const validViews = ['collaborator', 'organization', 'login', 'organization-invite'];
   const targetKey = validViews.includes(view) ? view : 'login';
 
   const viewMap = {
     collaborator: 'collaborator-form',
     organization: 'organization-form',
-    login: 'login-form'
+    login: 'login-form',
+    'organization-invite': 'organization-invite-view'
   };
 
   // Hide all 3 menus
@@ -544,6 +584,9 @@ function showAuthView(view) {
       tab.classList.remove('lp-auth-tab--active');
     }
   });
+
+  const tabs = document.querySelector('.lp-auth-tabs');
+  if (tabs) tabs.style.display = targetKey === 'organization-invite' ? 'none' : '';
 
   // Clear errors
   ['login-error', 'collab-error', 'org-error'].forEach(id => {
@@ -806,9 +849,9 @@ initSpecularButtons();
 
 const initialInvite = new URLSearchParams(window.location.search).get('invite');
 if (initialInvite) {
-  const inviteInput = document.getElementById('collab-org-code');
-  if (inviteInput) inviteInput.value = window.location.href;
-  openAuthPanel('collaborator');
+  localStorage.setItem('pendingOrganizationInvite', initialInvite.trim());
+  localStorage.removeItem('pendingOrganizationInviteAccepted');
+  loadOrganizationInvite(initialInvite.trim());
 }
 
 const DEFAULT_ORGANIZATION_CODES = ['00000000000000000000'];
@@ -832,6 +875,145 @@ function getInviteToken(value) {
 
   return raw;
 }
+
+function getPendingOrganizationInvite() {
+  return String(localStorage.getItem('pendingOrganizationInvite') || '').trim();
+}
+
+async function loadOrganizationInvite(token = getPendingOrganizationInvite()) {
+  if (!token) return null;
+  try {
+    const inviteSnap = await getDoc(doc(db, 'organization_invites', token));
+    if (!inviteSnap.exists() || inviteSnap.data().status !== 'active') {
+      throw new Error('Este convite não existe ou já não está disponível.');
+    }
+    const invite = { id: inviteSnap.id, ...inviteSnap.data() };
+    localStorage.setItem('pendingOrganizationInvite', invite.id);
+    const nameEl = document.getElementById('organization-invite-name');
+    const statusEl = document.getElementById('organization-invite-status');
+    const errorEl = document.getElementById('organization-invite-error');
+    if (nameEl) nameEl.textContent = invite.organizationName || 'Organização';
+    if (statusEl) statusEl.textContent = 'Deseja entrar nesta organização?';
+    if (errorEl) errorEl.style.display = 'none';
+    showOrganizationInviteView();
+    return invite;
+  } catch (err) {
+    const errorEl = document.getElementById('organization-invite-error');
+    if (errorEl) {
+      errorEl.textContent = err.message || 'Não foi possível carregar o convite.';
+      errorEl.style.display = 'block';
+    }
+    showOrganizationInviteView();
+    return null;
+  }
+}
+
+function showOrganizationInviteView() {
+  const overlay = document.getElementById('lp-auth-overlay');
+  if (!overlay) return;
+  showAuthView('organization-invite');
+  overlay.classList.add('lp-panel-open');
+  document.body.style.overflow = 'hidden';
+}
+
+async function acceptOrganizationInviteForUser(user) {
+  const token = getPendingOrganizationInvite();
+  if (!token || !user) return false;
+
+  const inviteSnap = await getDoc(doc(db, 'organization_invites', token));
+  if (!inviteSnap.exists()) throw new Error('Convite não encontrado.');
+  const invite = inviteSnap.data();
+  if (invite.status !== 'active' || invite.role !== 'colaborador' || !invite.organizationId) {
+    throw new Error('Este convite não está mais disponível.');
+  }
+
+  const profileSnap = await getDoc(doc(db, 'usuarios', user.uid));
+  const currentProfile = profileSnap.exists() ? profileSnap.data() : {};
+  if (currentProfile.organizationId && currentProfile.organizationId !== invite.organizationId) {
+    throw new Error('Esta conta já está vinculada a outra organização.');
+  }
+  if (currentProfile.organizationId === invite.organizationId && currentProfile.role === 'admin') {
+    localStorage.removeItem('pendingOrganizationInvite');
+    localStorage.removeItem('pendingOrganizationInviteAccepted');
+    clearOrganizationInviteUrl();
+    return true;
+  }
+
+  const memberId = `${invite.organizationId}__${user.uid}`;
+  const memberRef = doc(db, 'organization_members', memberId);
+  const permissions = ['events', 'equipamentos'];
+  await setDoc(memberRef, {
+    name: user.displayName || user.email?.split('@')[0] || 'Colaborador',
+    email: (user.email || '').toLowerCase(),
+    userId: user.uid,
+    organizationId: invite.organizationId,
+    organizationCode: invite.organizationCode || '',
+    inviteId: token,
+    role: 'colaborador',
+    roleName: 'Colaborador de Eventos',
+    permissions,
+    status: 'active',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+
+  await setDoc(doc(db, 'usuarios', user.uid), {
+    email: (user.email || '').toLowerCase(),
+    role: 'colaborador',
+    permissions,
+    organizationId: invite.organizationId,
+    organizationCode: invite.organizationCode || '',
+    inviteCode: token,
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+
+  localStorage.removeItem('pendingOrganizationInvite');
+  localStorage.removeItem('pendingOrganizationInviteAccepted');
+  clearOrganizationInviteUrl();
+  return true;
+}
+
+function clearOrganizationInviteUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('invite');
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+}
+
+async function acceptOrganizationInviteFlow() {
+  const token = getPendingOrganizationInvite();
+  if (!token) return;
+  const invite = await loadOrganizationInvite(token);
+  if (!invite) return;
+
+  if (!auth.currentUser) {
+    localStorage.setItem('pendingOrganizationInviteAccepted', '1');
+    openAuthPanel('login');
+    return;
+  }
+
+  try {
+    await acceptOrganizationInviteForUser(auth.currentUser);
+    await showApp(auth.currentUser);
+  } catch (err) {
+    const errorEl = document.getElementById('organization-invite-error');
+    if (errorEl) {
+      errorEl.textContent = err.message || 'Não foi possível aceitar o convite.';
+      errorEl.style.display = 'block';
+    }
+  }
+}
+
+function declineOrganizationInvite() {
+  localStorage.removeItem('pendingOrganizationInvite');
+  localStorage.removeItem('pendingOrganizationInviteAccepted');
+  clearOrganizationInviteUrl();
+  closeAuthPanel();
+  if (!auth.currentUser) showAuthView('login');
+}
+
+window.acceptOrganizationInviteFlow = acceptOrganizationInviteFlow;
+window.declineOrganizationInvite = declineOrganizationInvite;
+window.showOrganizationInviteView = showOrganizationInviteView;
 
 function makeOrganizationId(name, uid) {
   const slug = String(name || 'organizacao')
@@ -873,17 +1055,11 @@ async function registerCollaborator(e) {
   e.preventDefault();
   const btn = document.getElementById('collab-btn');
   if (btn) btn.disabled = true;
+  isCreatingAccount = true;
 
   const name = document.getElementById('collab-name').value.trim();
   const email = document.getElementById('collab-email').value.trim().toLowerCase();
-  const inviteValue = document.getElementById('collab-org-code').value;
   const password = document.getElementById('collab-password').value;
-
-  if (!getInviteToken(inviteValue)) {
-    setAuthError('collab-error', 'Informe o código ou convite da organização.');
-    if (btn) btn.disabled = false;
-    return;
-  }
 
   let createdUser = null;
 
@@ -892,56 +1068,21 @@ async function registerCollaborator(e) {
     createdUser = credential.user;
     await updateProfile(credential.user, { displayName: name });
 
-    const invited = await findInvitedMember(email, inviteValue);
-    if (!invited?.organizationId) {
-      throw new Error('Convite inválido ou não encontrado para este e-mail.');
-    }
-
-    const organizationCode = invited.organizationCode || '';
-    const inviteCode = invited.inviteCode || invited.organizationId;
-    const role = invited?.role || 'colaborador';
-    const permissions = invited?.permissions || ['equipamentos', 'events'];
-    const organizationId = invited.organizationId;
-
     await setDoc(doc(db, 'usuarios', credential.user.uid), {
       name,
       email,
-      role,
-      permissions,
-      organizationId,
-      organizationCode,
-      inviteCode,
+      role: 'colaborador',
+      permissions: [],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
 
-    if (invited?.id) {
-      try {
-        await updateDoc(doc(db, 'organization_members', invited.id), {
-          name,
-          email,
-          userId: credential.user.uid,
-          status: 'active',
-          updatedAt: serverTimestamp()
-        });
-      } catch (memberErr) {
-        console.warn('[estoque-me] Perfil criado, mas o convite não pôde ser marcado como ativo:', memberErr);
-      }
-    } else {
-      await addDoc(collection(db, 'organization_members'), {
-        name,
-        email,
-        userId: credential.user.uid,
-        organizationId,
-        organizationCode,
-        role,
-        roleName: 'Colaborador de Eventos',
-        permissions,
-        status: 'active',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+    // Se o cadastro veio de um convite, conclui a associação antes de abrir o app.
+    if (getPendingOrganizationInvite()) {
+      await acceptOrganizationInviteForUser(credential.user);
     }
+    isCreatingAccount = false;
+    await showApp(credential.user);
   } catch (err) {
     const messages = {
       'auth/email-already-in-use': 'Este e-mail já tem uma conta. Use “Já tenho uma conta”.',
@@ -959,6 +1100,7 @@ async function registerCollaborator(e) {
     }
     setAuthError('collab-error', messages[err.code] || `Erro ao criar colaborador: ${err.message}`);
   } finally {
+    isCreatingAccount = false;
     if (btn) btn.disabled = false;
   }
 }
@@ -967,6 +1109,7 @@ async function registerOrganization(e) {
   e.preventDefault();
   const btn = document.getElementById('org-btn');
   if (btn) btn.disabled = true;
+  isCreatingAccount = true;
 
   const accessCode = normalizeAccessCode(document.getElementById('org-access-code').value);
   const orgName = document.getElementById('org-name').value.trim();
@@ -976,6 +1119,7 @@ async function registerOrganization(e) {
 
   if (accessCode.length !== 20 || !ORGANIZATION_ACCESS_CODES.includes(accessCode)) {
     setAuthError('org-error', 'Código de ativação inválido.');
+    isCreatingAccount = false;
     if (btn) btn.disabled = false;
     return;
   }
@@ -1028,6 +1172,9 @@ async function registerOrganization(e) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
+
+    isCreatingAccount = false;
+    await showApp(credential.user);
   } catch (err) {
     const messages = {
       'auth/email-already-in-use': 'Este e-mail já tem uma conta. Use “Já tenho uma conta”.',
@@ -1045,6 +1192,7 @@ async function registerOrganization(e) {
     }
     setAuthError('org-error', messages[err.code] || `Erro ao ativar organização: ${err.message}`);
   } finally {
+    isCreatingAccount = false;
     if (btn) btn.disabled = false;
   }
 }
@@ -1052,6 +1200,9 @@ async function registerOrganization(e) {
 function hasPermission(perm) {
   const role = localStorage.getItem('userRole');
   if (role === 'admin') return true;
+  if (role === 'colaborador' && ['organization', 'inventory_manage', 'events_manage', 'financial', 'charts', 'movements'].includes(perm)) {
+    return false;
+  }
   const raw = localStorage.getItem('userPermissions');
   if (!raw) return false;
   try {
@@ -1060,6 +1211,28 @@ function hasPermission(perm) {
     if (typeof p === 'object' && p !== null) return !!p[perm];
   } catch(e) {}
   return false;
+}
+
+function isOrganizationAdmin() {
+  return localStorage.getItem('userRole') === 'admin';
+}
+
+function applyOrganizationAdminUi() {
+  const isAdmin = isOrganizationAdmin();
+  const adminOnlyIds = ['org-copy-link-btn', 'org-invite-member-btn', 'org-save-name', 'organization-branding-save'];
+  adminOnlyIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = isAdmin ? '' : 'none';
+  });
+  const nameInput = document.getElementById('org-display-name-input');
+  if (nameInput) {
+    nameInput.readOnly = !isAdmin;
+    nameInput.setAttribute('aria-readonly', String(!isAdmin));
+  }
+  ['organization-logo-file', 'organization-banner-file'].forEach(id => {
+    const input = document.getElementById(id);
+    if (input) input.disabled = !isAdmin;
+  });
 }
 
 function aplicarPermissoes() {
@@ -1132,6 +1305,11 @@ async function showApp(user) {
       12000, 'carregar perfil'
     );
     const userData = userDoc.exists() ? userDoc.data() : null;
+    currentUserProfile = userData || {};
+
+    if (localStorage.getItem('pendingOrganizationInviteAccepted') === '1') {
+      await acceptOrganizationInviteForUser(user);
+    }
 
     // Passo 1: busca pelo userId no organization_members (fonte de verdade para role/permissões)
     const orgByUserSnap = await withTimeout(
@@ -1211,7 +1389,9 @@ async function showApp(user) {
     }
 
     if (!memberData?.organizationId) {
-      throw new Error('Este usuário não está vinculado a nenhuma organização.');
+      localStorage.setItem('userRole', 'colaborador');
+      localStorage.setItem('userPermissions', JSON.stringify([]));
+      localStorage.removeItem('currentOrgId');
     }
 
     if (memberData) {
@@ -1254,7 +1434,7 @@ async function showApp(user) {
     showLogin();
     setAuthError('login-error', isTimeout
       ? 'Conexão lenta ou instável. Verifique sua internet e tente novamente.'
-      : 'Este usuário não está vinculado a uma organização. Crie uma organização ou entre por convite.'
+      : 'Não foi possível carregar o perfil. Tente entrar novamente.'
     );
     return;
   } finally {
@@ -1274,20 +1454,26 @@ async function showApp(user) {
     return isAdm || hasPermission(perm);
   }) || 'events';
 
-  const name = user.displayName || user.email.split('@')[0];
-  document.getElementById('user-name-display').textContent = name;
-  document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
+  loadUserProfile(user);
 
   showLoadingOverlay('Carregando dados do estoque…');
   try {
-    await loadAllData();
-    await loadOrganizationDisplayName();
+    if (localStorage.getItem('currentOrgId')) {
+      await loadAllData();
+      await loadOrganizationDisplayName();
+    } else {
+      events = [];
+      items = [];
+      assets = [];
+      organizationMembers = [];
+    }
   } catch (err) {
     console.error('[estoque-me] Erro ao carregar dados:', err);
   } finally {
     hideLoadingOverlay();
   }
   aplicarPermissoes();
+  applyOrganizationAdminUi();
   navigate(startPage);
 }
 
@@ -1410,6 +1596,17 @@ function navigate(page) {
 
   currentPage = page;
 
+  // Gerenciamento da segunda camada (Painel Secundário do Dashboard)
+  const secPanel = document.getElementById('dash-secondary-panel');
+  if (page === 'dashboard') {
+    document.body.classList.add('has-dash-secondary');
+    if (secPanel) secPanel.classList.add('open');
+  } else {
+    document.body.classList.remove('has-dash-secondary');
+    if (secPanel) secPanel.classList.remove('open');
+    if (typeof collapseActiveBlock === 'function') collapseActiveBlock();
+  }
+
   switch(page) {
     case 'dashboard':    renderDashboard(); break;
     case 'inventory':    renderInventory(); break;
@@ -1418,15 +1615,28 @@ function navigate(page) {
     case 'financial':    renderFinancial(); break;
     case 'charts':       renderCharts(); break;
     case 'movements':    renderMovements(); break;
-    case 'organization': renderOrganizationMembers(); break;
+    case 'settings':     renderSettingsPage(); break;
+    case 'organization': renderSettingsPage('org'); break;
     case 'ai':           renderAiPage(); break;
   }
 }
+
+function toggleDashboardSecondaryPanel() {
+  const panel = document.getElementById('dash-secondary-panel');
+  if (!panel) return;
+  const isOpen = panel.classList.toggle('open');
+  document.body.classList.toggle('has-dash-secondary', isOpen);
+}
+window.toggleDashboardSecondaryPanel = toggleDashboardSecondaryPanel;
 
 // Nav item clicks
 document.querySelectorAll('.nav-item[data-page]').forEach(el => {
   el.addEventListener('click', e => {
     e.preventDefault();
+    if (el.dataset.page === 'dashboard' && currentPage === 'dashboard') {
+      toggleDashboardSecondaryPanel();
+      return;
+    }
     navigate(el.dataset.page);
   });
 });
@@ -1520,13 +1730,17 @@ async function loadAllData() {
   results
     .filter(result => result.status === 'rejected')
     .forEach(result => console.warn('[estoque-me] Falha parcial ao carregar dados:', result.reason));
+  if (isOrganizationAdmin()) await syncOrganizationAccessScopes();
   normalizeLoadedItemReferences();
   updateAlerts();
 }
 
 async function loadItems() {
   try {
-    const snap = await withTimeout(getDocs(orgCol('items')), 15000, 'carregar itens');
+    const itemQuery = isOrganizationAdmin()
+      ? orgCol('items')
+      : query(orgCol('items'), where('allowedUserIds', 'array-contains', auth.currentUser?.uid || ''));
+    const snap = await withTimeout(getDocs(itemQuery), 15000, 'carregar itens');
     const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     const merged = mergeDuplicateItemsForDisplay(rawItems);
@@ -1549,7 +1763,10 @@ async function loadItems() {
 
 async function loadAssets() {
   try {
-    const snap = await withTimeout(getDocs(orgCol('assets')), 15000, 'carregar patrimônio');
+    const assetQuery = isOrganizationAdmin()
+      ? orgCol('assets')
+      : query(orgCol('assets'), where('allowedUserIds', 'array-contains', auth.currentUser?.uid || ''));
+    const snap = await withTimeout(getDocs(assetQuery), 15000, 'carregar patrimônio');
     assets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     assets.sort((a, b) => String(a.code || a.name || '').localeCompare(String(b.code || b.name || '')));
   } catch (err) {
@@ -1708,7 +1925,10 @@ async function loadMovements() {
 
 async function loadEvents() {
   try {
-    const snap = await withTimeout(getDocs(orgCol('events')), 15000, 'carregar eventos');
+    const eventQuery = isOrganizationAdmin()
+      ? orgCol('events')
+      : query(orgCol('events'), where('memberUserIds', 'array-contains', auth.currentUser?.uid || ''));
+    const snap = await withTimeout(getDocs(eventQuery), 15000, 'carregar eventos');
     events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     events.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   } catch (err) {
@@ -1717,24 +1937,92 @@ async function loadEvents() {
   }
 }
 
-// ── Alert System ───────────────────────────────────────────
+async function syncOrganizationAccessScopes() {
+  if (!isOrganizationAdmin() || !events.length) return;
+  const itemUsers = new Map();
+  const eventUsers = new Map();
+
+  for (const event of events) {
+    const previousUserIds = Array.isArray(event.memberUserIds) ? event.memberUserIds : [];
+    const userIds = [...new Set((event.members || []).map(member => {
+      if (member.userId) return member.userId;
+      return organizationMembers.find(orgMember => orgMember.id === member.id)?.userId || '';
+    }).filter(Boolean))];
+    event.memberUserIds = userIds;
+    eventUsers.set(event.id, userIds);
+    (event.items || []).forEach(eventItem => {
+      if (!itemUsers.has(eventItem.itemId)) itemUsers.set(eventItem.itemId, new Set());
+      userIds.forEach(uid => itemUsers.get(eventItem.itemId).add(uid));
+    });
+    if (JSON.stringify(previousUserIds) !== JSON.stringify(userIds)) {
+      await updateDoc(orgDoc('events', event.id), { memberUserIds: userIds, updatedAt: serverTimestamp() });
+    }
+  }
+
+  await Promise.all(items.map(item => updateDoc(orgDoc('items', item.id), {
+    allowedUserIds: [...(itemUsers.get(item.id) || new Set())]
+  }).catch(() => {})));
+
+  await Promise.all(assets.map(asset => {
+    const users = eventUsers.get(asset.currentEventId) || [];
+    return updateDoc(orgDoc('assets', asset.id), { allowedUserIds: users }).catch(() => {});
+  }));
+}
+
+// ── Alert System (Centralizado no Sino da Navbar) ───────────
 function updateAlerts() {
   const criticals = items.filter(isCriticalStock);
   const badge = document.getElementById('alert-badge');
+  const navAlertsBadge = document.getElementById('nav-alerts-badge');
   const mobileDot = document.getElementById('mobile-alert-dot');
   const banner = document.getElementById('alert-banner');
 
-  if (criticals.length > 0) {
-    badge.textContent = criticals.length;
-    badge.style.display = 'flex';
-    mobileDot.style.display = 'block';
-    banner.style.display = 'flex';
-    document.getElementById('alert-banner-text').textContent =
-      `${criticals.length} item(s) com estoque crítico!`;
-  } else {
-    badge.style.display = 'none';
-    mobileDot.style.display = 'none';
+  // Eventos próximos nos próximos 7 dias
+  const now = new Date();
+  const upcomingEvents = (events || []).filter(e => {
+    if (!e.date || e.status === 'closed' || e.status === 'concluido') return false;
+    const evDate = new Date(e.date + 'T00:00:00');
+    const diffDays = (evDate - now) / (1000 * 60 * 60 * 24);
+    return diffDays >= -0.5 && diffDays <= 7;
+  });
+
+  const totalAlerts = criticals.length + upcomingEvents.length;
+
+  // 1. Atualiza badge do sino na navbar
+  if (navAlertsBadge) {
+    if (totalAlerts > 0) {
+      navAlertsBadge.textContent = totalAlerts;
+      navAlertsBadge.style.display = 'flex';
+      navAlertsBadge.classList.add('has-alerts');
+    } else {
+      navAlertsBadge.style.display = 'none';
+      navAlertsBadge.classList.remove('has-alerts');
+    }
+  }
+
+  // 2. Badge do menu Estoque
+  if (badge) {
+    if (criticals.length > 0) {
+      badge.textContent = criticals.length;
+      badge.style.display = 'flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+
+  // 3. Dot de alerta mobile
+  if (mobileDot) {
+    mobileDot.style.display = totalAlerts > 0 ? 'block' : 'none';
+  }
+
+  // 4. Banner no topo da dashboard: TOTALMENTE REMOVIDO / OCULTO
+  if (banner) {
     banner.style.display = 'none';
+  }
+
+  // 5. Renderiza dados dentro da gaveta de alertas
+  if (typeof renderAlertsCenterContent === 'function') {
+    renderAlertsCenterContent(criticals, upcomingEvents);
   }
 }
 
@@ -1756,7 +2044,12 @@ function updateCategoryFilters() {
   });
 }
 
-// ── Dashboard ──────────────────────────────────────────────
+// ── Dashboard Central ("Resumo") e Camadas ─────────────────
+let currentExpandedBlockId = null;
+let resumoEventsFilter = 'all';
+let resumoEventsSearchQuery = '';
+let resumoInsumosChartInstance = null;
+
 function switchDashSubtab(subtab, btn) {
   const subtabs = document.querySelectorAll('.dash-subtab');
   subtabs.forEach(tab => tab.style.display = 'none');
@@ -1764,9 +2057,11 @@ function switchDashSubtab(subtab, btn) {
   const target = document.getElementById(`dash-subtab-${subtab}`);
   if (target) target.style.display = 'block';
 
-  const buttons = document.querySelectorAll('.dash-tab-btn');
-  buttons.forEach(b => b.classList.remove('active'));
-  if (btn) btn.classList.add('active');
+  // Atualiza item ativo no painel secundário
+  document.querySelectorAll('.dash-sec-item').forEach(el => el.classList.remove('active'));
+  if (subtab === 'overview') {
+    document.getElementById('sec-nav-resumo')?.classList.add('active');
+  }
 
   switch(subtab) {
     case 'overview':
@@ -1788,78 +2083,1117 @@ function switchDashSubtab(subtab, btn) {
 }
 
 function renderDashboard() {
-  // Coordinate initial state
-  switchDashSubtab('overview', document.querySelector('.dash-tab-btn[data-subtab="overview"]'));
+  // Inicializa na aba Resumo (overview)
+  switchDashSubtab('overview', null);
 }
 
 function renderDashboardOverview() {
-  // Date
-  document.getElementById('dash-date').textContent = new Date().toLocaleDateString('pt-BR', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-  });
+  // Data atual
+  const dateEl = document.getElementById('dash-date');
+  if (dateEl) {
+    dateEl.textContent = new Date().toLocaleDateString('pt-BR', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+  }
 
-
-  // Stats
-  document.getElementById('stat-total-items').textContent = items.length;
+  // Estatísticas do Topo
+  const totalItemsEl = document.getElementById('stat-total-items');
+  if (totalItemsEl) totalItemsEl.textContent = items.length;
 
   const criticals = items.filter(isCriticalStock);
-  document.getElementById('stat-alerts').textContent = criticals.length;
+  const alertsEl = document.getElementById('stat-alerts');
+  if (alertsEl) alertsEl.textContent = criticals.length;
 
   const totalValue = items.reduce((sum, i) => sum + (i.quantity * (i.lastPrice || 0)), 0);
-  document.getElementById('stat-total-value').textContent = formatCurrency(totalValue);
+  const totalValEl = document.getElementById('stat-total-value');
+  if (totalValEl) totalValEl.textContent = formatCurrency(totalValue);
 
   const now = new Date();
   const eventsThisMonth = events.filter(e => {
     const d = new Date(e.date);
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   });
-  document.getElementById('stat-events-month').textContent = eventsThisMonth.length;
+  const evMonthEl = document.getElementById('stat-events-month');
+  if (evMonthEl) evMonthEl.textContent = eventsThisMonth.length;
 
-  // Alerts table
-  const alertsSection = document.getElementById('dash-alerts-section');
-  const alertsTbody   = document.getElementById('dash-alerts-tbody');
-  if (criticals.length > 0) {
-    alertsSection.style.display = 'block';
-    alertsTbody.innerHTML = criticals.map(i => `
-      <tr>
-        <td><strong>${esc(i.name)}</strong></td>
-        <td>${esc(i.category || '—')}</td>
-        <td>${formatNum(i.quantity)} ${esc(i.unit)}</td>
-        <td>${formatNum(i.minStock)} ${esc(i.unit)}</td>
-        <td><span class="badge badge-critical">Crítico</span></td>
-      </tr>
-    `).join('');
-  } else {
-    alertsSection.style.display = 'none';
+  // Atualiza indicadores do painel secundário
+  const critBadge = document.getElementById('dash-sec-crit-badge');
+  const critDesc = document.getElementById('dash-sec-crit-desc');
+  if (critBadge) critBadge.textContent = criticals.length;
+  if (critDesc) {
+    critDesc.textContent = criticals.length > 0 
+      ? `${criticals.length} insumo(s) em estoque crítico`
+      : 'Níveis de insumo regulares';
   }
 
-  // Recent movements (last 5)
-  const recentMov = movements.slice(0, 5);
-  const movTbody = document.getElementById('dash-movements-tbody');
-  movTbody.innerHTML = recentMov.length ? recentMov.map(m => {
-    const item = items.find(i => i.id === m.itemId);
-    return `<tr>
-      <td>${formatDate(m.date)}</td>
-      <td>${esc(item?.name || '—')}</td>
-      <td><span class="badge ${m.type==='in'?'badge-ok':'badge-critical'}">${m.type==='in'?'Entrada':'Saída'}</span></td>
-      <td>${formatNum(m.quantity)} ${esc(item?.unit||'')}</td>
-      <td>${esc(m.notes || '—')}</td>
-    </tr>`;
-  }).join('') : `<tr><td colspan="5" class="empty-cell">Nenhuma movimentação ainda</td></tr>`;
+  const activeEventsCount = events.filter(e => e.status !== 'closed').length;
+  const secEvBadge = document.getElementById('sec-events-badge');
+  if (secEvBadge) secEvBadge.textContent = activeEventsCount;
 
-  // Recent events (last 3)
-  const recentEvs = events.slice(0, 3);
-  const evList = document.getElementById('dash-events-list');
-  evList.innerHTML = recentEvs.length ? recentEvs.map(e => `
-    <div class="event-mini-item">
-      <div>
-        <div style="font-weight:600;">${esc(e.name)}</div>
-        <div style="font-size:0.75rem; color: var(--text-muted);">${formatDate(e.date)} · ${esc(e.responsible||'')}</div>
-      </div>
-      <span class="badge ${statusBadgeClass(e.status)}">${statusLabel(e.status)}</span>
-    </div>
-  `).join('') : `<p class="empty-msg">Nenhum evento cadastrado</p>`;
+  // Alertas de Eventos no painel secundário
+  renderEventAlertsSecondaryPanel();
+
+  // NOVO: Card Arredondado de Resumo Executivo I.A. na Dashboard
+  renderDashAiSummary();
+
+  // 1. Renderiza Bloco 1 — Eventos (Gestão Completa Direta)
+  renderResumoEvents();
+
+  // 2. Renderiza Bloco 2 — Gráfico de insumos
+  renderResumoChart();
+
+  // 3. Renderiza Bloco 3 — Fechamento & Movimentações
+  renderResumoAuditAndMovs();
 }
+
+// ── Sistema de Expansão / Maximização dos Blocos ────────────
+function toggleBlockExpand(blockId) {
+  const block = document.getElementById(blockId);
+  if (!block) return;
+  const isAlreadyExpanded = block.classList.contains('is-expanded');
+
+  collapseActiveBlock();
+
+  if (!isAlreadyExpanded) {
+    block.classList.add('is-expanded');
+    document.body.classList.add('has-block-expanded');
+    currentExpandedBlockId = blockId;
+
+    if (blockId === 'block-chart') {
+      setTimeout(() => renderResumoChart(), 120);
+    }
+  }
+}
+window.toggleBlockExpand = toggleBlockExpand;
+
+function collapseBlock(blockId) {
+  const block = document.getElementById(blockId);
+  if (block) block.classList.remove('is-expanded');
+  if (currentExpandedBlockId === blockId) {
+    currentExpandedBlockId = null;
+    document.body.classList.remove('has-block-expanded');
+  }
+  if (blockId === 'block-chart') {
+    setTimeout(() => renderResumoChart(), 120);
+  }
+}
+window.collapseBlock = collapseBlock;
+
+function collapseActiveBlock() {
+  if (currentExpandedBlockId) {
+    const block = document.getElementById(currentExpandedBlockId);
+    if (block) block.classList.remove('is-expanded');
+    currentExpandedBlockId = null;
+  }
+  document.querySelectorAll('.expandable-block.is-expanded').forEach(b => b.classList.remove('is-expanded'));
+  document.body.classList.remove('has-block-expanded');
+  setTimeout(() => renderResumoChart(), 120);
+}
+window.collapseActiveBlock = collapseActiveBlock;
+
+function expandBlockDirectly(blockType) {
+  if (currentPage !== 'dashboard') {
+    navigate('dashboard');
+  }
+  switchDashSubtab('overview', null);
+  const map = {
+    'events': 'block-events',
+    'chart': 'block-chart',
+    'report-movs': 'block-report-movs'
+  };
+  const targetId = map[blockType] || blockType;
+  setTimeout(() => {
+    toggleBlockExpand(targetId);
+  }, 160);
+}
+window.expandBlockDirectly = expandBlockDirectly;
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') collapseActiveBlock();
+});
+
+// ── Compact Critical Stock Card ──────────────────────────────
+function toggleCriticalStockCard(forceClose) {
+  const card   = document.getElementById('critical-stock-card');
+  const body   = document.getElementById('csc-body');
+  if (!card || !body) return;
+
+  const isOpen = card.classList.contains('is-open');
+
+  if (forceClose || isOpen) {
+    body.style.display = 'none';
+    card.classList.remove('is-open');
+  } else {
+    body.style.display = 'block';
+    card.classList.add('is-open');
+  }
+}
+window.toggleCriticalStockCard = toggleCriticalStockCard;
+
+// ── Alertas de Eventos no Painel Secundário ──────────────────
+// Controla os alertas de eventos já dispensados nesta sessão
+let dismissedEventAlerts = new Set(
+  JSON.parse(sessionStorage.getItem('dismissedEventAlerts') || '[]')
+);
+
+function renderEventAlertsSecondaryPanel() {
+  const container = document.getElementById('dash-sec-events-alerts-list');
+  const label     = document.getElementById('dash-sec-events-alerts-label');
+  if (!container) return;
+
+  const now     = new Date();
+  const alerts  = [];
+
+  events.forEach(ev => {
+    if (!ev.date || dismissedEventAlerts.has(ev.id + ':upcoming')) return;
+
+    const evDate      = new Date(ev.date + 'T00:00:00');
+    const diffDays    = Math.ceil((evDate - now) / (1000 * 60 * 60 * 24));
+    const status      = ev.status || 'open';
+
+    // Evento nos próximos 3 dias
+    if (diffDays >= 0 && diffDays <= 3 && status !== 'closed') {
+      const label = diffDays === 0 ? 'Hoje!' : diffDays === 1 ? 'Amanhã' : `em ${diffDays} dias`;
+      alerts.push({
+        id: ev.id + ':upcoming',
+        title: ev.name,
+        msg: `Acontece ${label} · ${ev.location || 'Local não definido'}`,
+        urgency: diffDays <= 1 ? 'high' : 'medium'
+      });
+    }
+
+    // Evento aguardando baixa (já passou mas não fechado)
+    if (diffDays < 0 && status !== 'closed' && !dismissedEventAlerts.has(ev.id + ':overdue')) {
+      alerts.push({
+        id: ev.id + ':overdue',
+        title: ev.name,
+        msg: `Aguardando fechamento · ocorreu há ${Math.abs(diffDays)} dia(s)`,
+        urgency: 'high'
+      });
+    }
+  });
+
+  if (alerts.length === 0) {
+    container.innerHTML = '';
+    if (label) label.style.display = 'none';
+    return;
+  }
+
+  if (label) label.style.display = 'block';
+
+  container.innerHTML = alerts.map(a => `
+    <div class="dash-sec-event-alert" id="ea-${CSS.escape(a.id)}">
+      <svg class="dash-sec-event-alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/>
+        <line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+      </svg>
+      <div class="dash-sec-event-alert-text">
+        <strong>${esc(a.title)}</strong>
+        ${esc(a.msg)}
+      </div>
+      <button class="dash-sec-event-alert-dismiss" onclick="dismissEventAlert('${a.id}')" title="Dispensar">×</button>
+    </div>
+  `).join('');
+}
+window.renderEventAlertsSecondaryPanel = renderEventAlertsSecondaryPanel;
+
+function dismissEventAlert(alertId) {
+  const el = document.getElementById('ea-' + CSS.escape(alertId));
+  if (el) {
+    el.classList.add('dismissing');
+    setTimeout(() => {
+      el.remove();
+      // Se ficou vazio, esconde o label
+      const container = document.getElementById('dash-sec-events-alerts-list');
+      const label     = document.getElementById('dash-sec-events-alerts-label');
+      if (container && !container.querySelector('.dash-sec-event-alert') && label) {
+        label.style.display = 'none';
+      }
+    }, 220);
+  }
+  dismissedEventAlerts.add(alertId);
+  sessionStorage.setItem('dismissedEventAlerts', JSON.stringify([...dismissedEventAlerts]));
+}
+window.dismissEventAlert = dismissEventAlert;
+
+// ── Quick Actions: Editar Evento ─────────────────────────────
+function openQuickEditEventModal() {
+  if (!events || events.length === 0) {
+    toast('Nenhum evento cadastrado para editar.', 'warning');
+    return;
+  }
+  // Gera um modal inline de seleção de evento
+  const existingModal = document.getElementById('quick-event-select-modal');
+  if (existingModal) existingModal.remove();
+
+  const sortedEvents = [...events].sort((a, b) => new Date(b.date) - new Date(a.date));
+  const listHTML = sortedEvents.map(ev => {
+    const statusLabel = {
+      open:    '<span class="badge badge-info">Aberto</span>',
+      ongoing: '<span class="badge badge-warning">Em Andamento</span>',
+      pending: '<span class="badge badge-warning">Ag. Baixa</span>',
+      closed:  '<span class="badge badge-success">Encerrado</span>'
+    }[ev.status || 'open'] || '';
+    return `
+      <button class="quick-event-select-row" onclick="quickSelectEditEvent('${ev.id}')">
+        <div style="flex:1; text-align:left;">
+          <strong style="font-size:0.9rem;">${esc(ev.name)}</strong>
+          <span style="font-size:0.78rem; color:var(--text-muted); display:block;">${ev.date || '—'} · ${esc(ev.location || 'Sem local')}</span>
+        </div>
+        ${statusLabel}
+      </button>
+    `;
+  }).join('');
+
+  const modal = document.createElement('div');
+  modal.id = 'quick-event-select-modal';
+  modal.innerHTML = `
+    <div class="quick-event-modal-overlay" onclick="document.getElementById('quick-event-select-modal').remove()">
+      <div class="quick-event-modal-box" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h3>Selecionar Evento para Editar</h3>
+          <button class="modal-close-btn" onclick="document.getElementById('quick-event-select-modal').remove()">×</button>
+        </div>
+        <div class="quick-event-modal-body">
+          <div class="quick-event-list">
+            ${listHTML}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+window.openQuickEditEventModal = openQuickEditEventModal;
+
+function quickSelectEditEvent(eventId) {
+  const m = document.getElementById('quick-event-select-modal');
+  if (m) m.remove();
+  editEvent(eventId);
+}
+window.quickSelectEditEvent = quickSelectEditEvent;
+
+// ── Quick Actions: Fechar Evento ─────────────────────────────
+function openQuickCloseEventModal() {
+  const openEvs = events.filter(e => e.status !== 'closed');
+  if (!openEvs || openEvs.length === 0) {
+    toast('Nenhum evento aberto para fechar.', 'warning');
+    return;
+  }
+  const existingModal = document.getElementById('quick-close-event-modal');
+  if (existingModal) existingModal.remove();
+
+  const listHTML = openEvs.map(ev => {
+    const statusLabel = {
+      open:    '<span class="badge badge-info">Aberto</span>',
+      ongoing: '<span class="badge badge-warning">Em Andamento</span>',
+      pending: '<span class="badge badge-warning">Ag. Baixa</span>'
+    }[ev.status || 'open'] || '';
+    return `
+      <button class="quick-event-select-row" onclick="quickConfirmCloseEvent('${ev.id}')">
+        <div style="flex:1; text-align:left;">
+          <strong style="font-size:0.9rem;">${esc(ev.name)}</strong>
+          <span style="font-size:0.78rem; color:var(--text-muted); display:block;">${ev.date || '—'} · ${esc(ev.location || 'Sem local')}</span>
+        </div>
+        ${statusLabel}
+      </button>
+    `;
+  }).join('');
+
+  const modal = document.createElement('div');
+  modal.id = 'quick-close-event-modal';
+  modal.innerHTML = `
+    <div class="quick-event-modal-overlay" onclick="document.getElementById('quick-close-event-modal').remove()">
+      <div class="quick-event-modal-box" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h3>Fechar / Encerrar Evento</h3>
+          <button class="modal-close-btn" onclick="document.getElementById('quick-close-event-modal').remove()">×</button>
+        </div>
+        <div class="quick-event-modal-body">
+          <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:12px;">
+            Selecione o evento que deseja encerrar:
+          </p>
+          <div class="quick-event-list">
+            ${listHTML}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+}
+window.openQuickCloseEventModal = openQuickCloseEventModal;
+
+function quickConfirmCloseEvent(eventId) {
+  const m = document.getElementById('quick-close-event-modal');
+  if (m) m.remove();
+  // Chama o encerramento de evento existente no sistema
+  if (typeof closeEventItems === 'function') {
+    closeEventItems(eventId);
+  } else if (typeof changeEventStatus === 'function') {
+    changeEventStatus(eventId, 'closed');
+  } else {
+    toast('Função de encerramento não encontrada.', 'error');
+  }
+}
+window.quickConfirmCloseEvent = quickConfirmCloseEvent;
+
+// ── CARD ARREDONDADO: RESUMO ESTRATÉGICO I.A. NA DASHBOARD ──────
+async function renderDashAiSummary(forceRefresh = false) {
+  const card = document.getElementById('dash-ai-summary-card');
+  if (!card) return;
+
+  // 1. CÁLCULO DOS 4 PILARES: GASTOS, EVENTOS, INSUMOS, ESTOQUE
+  
+  // A. GASTOS (Consumo em eventos)
+  let totalSpentAllTime = 0;
+  let totalSpentThisMonth = 0;
+  const now = new Date();
+  
+  (events || []).forEach(ev => {
+    const evCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
+    totalSpentAllTime += evCost;
+    if (ev.date) {
+      const d = new Date(ev.date);
+      if (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) {
+        totalSpentThisMonth += evCost;
+      }
+    }
+  });
+
+  const avgSpentPerEvent = (events && events.length > 0) ? (totalSpentAllTime / events.length) : 0;
+  const gastosValEl = document.getElementById('ai-gastos-val');
+  const gastosDescEl = document.getElementById('ai-gastos-desc');
+  const gastosBadgeEl = document.getElementById('ai-gastos-badge');
+
+  if (gastosValEl) gastosValEl.textContent = formatCurrency(totalSpentAllTime);
+  if (gastosDescEl) {
+    gastosDescEl.textContent = totalSpentThisMonth > 0
+      ? `Mês atual: ${formatCurrency(totalSpentThisMonth)} · Méd: ${formatCurrency(avgSpentPerEvent)}/ev`
+      : `Média de ${formatCurrency(avgSpentPerEvent)} por evento realizado`;
+  }
+  if (gastosBadgeEl) {
+    gastosBadgeEl.textContent = totalSpentAllTime > 0 ? 'Monitorado' : 'Sem Gastos';
+    gastosBadgeEl.className = `badge ${totalSpentAllTime > 0 ? 'badge-ok' : 'badge-neutral'}`;
+  }
+
+  // B. EVENTOS
+  const totalEvents = (events || []).length;
+  const closedEvents = (events || []).filter(e => e.status === 'closed').length;
+  const pendingEvents = (events || []).filter(e => e.status === 'returned_pending').length;
+  const openEvents = (events || []).filter(e => e.status === 'open' || !e.status).length;
+  const activeEvents = totalEvents - closedEvents;
+  
+  const eventosValEl = document.getElementById('ai-eventos-val');
+  const eventosDescEl = document.getElementById('ai-eventos-desc');
+  const eventosBadgeEl = document.getElementById('ai-eventos-badge');
+
+  if (eventosValEl) eventosValEl.textContent = totalEvents;
+  if (eventosDescEl) {
+    eventosDescEl.textContent = `${closedEvents} encerrado(s) · ${activeEvents} em andamento (${pendingEvents} ag. baixa)`;
+  }
+  if (eventosBadgeEl) {
+    eventosBadgeEl.textContent = pendingEvents > 0 ? `${pendingEvents} Pendência(s)` : `${closedEvents}/${totalEvents} Concluídos`;
+    eventosBadgeEl.className = `badge ${pendingEvents > 0 ? 'badge-warning' : 'badge-ok'}`;
+  }
+
+  // C. INSUMOS
+  const insumoMap = new Map(); // name => { qty, cost, count }
+  (events || []).forEach(ev => {
+    (ev.items || []).forEach(it => {
+      const catItem = (items || []).find(i => i.id === it.itemId);
+      const name = catItem?.name || it.itemName || 'Insumo';
+      const cost = parseFloat(it.totalCost) || 0;
+      const levada = it.qtyRaw ?? it.quantity ?? 0;
+      const voltou = it.returnedRaw ?? it.returned ?? 0;
+      const consumido = Math.max(0, levada - voltou);
+
+      if (!insumoMap.has(name)) {
+        insumoMap.set(name, { qty: 0, cost: 0, count: 0 });
+      }
+      const cur = insumoMap.get(name);
+      cur.qty += consumido;
+      cur.cost += cost;
+      cur.count += 1;
+    });
+  });
+
+  let topInsumoName = 'Nenhum';
+  let topInsumoCost = 0;
+  let totalDistinctInsumos = insumoMap.size;
+  for (const [name, data] of insumoMap.entries()) {
+    if (data.cost > topInsumoCost || (topInsumoCost === 0 && data.qty > 0)) {
+      topInsumoCost = data.cost;
+      topInsumoName = name;
+    }
+  }
+
+  const insumosValEl = document.getElementById('ai-insumos-val');
+  const insumosDescEl = document.getElementById('ai-insumos-desc');
+  const insumosBadgeEl = document.getElementById('ai-insumos-badge');
+
+  if (insumosValEl) {
+    insumosValEl.textContent = topInsumoName.length > 18 ? topInsumoName.slice(0, 18) + '...' : topInsumoName;
+    if (topInsumoName !== 'Nenhum') insumosValEl.title = topInsumoName;
+  }
+  if (insumosDescEl) {
+    insumosDescEl.textContent = topInsumoCost > 0
+      ? `Líder em custo: ${formatCurrency(topInsumoCost)} · ${totalDistinctInsumos} insumo(s) ativos`
+      : `${totalDistinctInsumos} insumo(s) catalogados em movimentações`;
+  }
+  if (insumosBadgeEl) {
+    insumosBadgeEl.textContent = `${totalDistinctInsumos} Variedades`;
+  }
+
+  // D. ESTOQUE
+  const totalStockValue = (items || []).reduce((sum, i) => sum + ((i.quantity || 0) * (i.lastPrice || 0)), 0);
+  const totalStockItems = (items || []).length;
+  const criticalItems = (items || []).filter(isCriticalStock).length;
+
+  const estoqueValEl = document.getElementById('ai-estoque-val');
+  const estoqueDescEl = document.getElementById('ai-estoque-desc');
+  const estoqueBadgeEl = document.getElementById('ai-estoque-badge');
+
+  if (estoqueValEl) estoqueValEl.textContent = formatCurrency(totalStockValue);
+  if (estoqueDescEl) {
+    estoqueDescEl.textContent = criticalItems > 0
+      ? `${criticalItems} item(ns) em alerta crítico de reposição`
+      : `${totalStockItems} itens monitorados com níveis regulares`;
+  }
+  if (estoqueBadgeEl) {
+    estoqueBadgeEl.textContent = criticalItems > 0 ? `${criticalItems} Crítico(s)` : 'Estável';
+    estoqueBadgeEl.className = `badge ${criticalItems > 0 ? 'badge-critical' : 'badge-ok'}`;
+  }
+
+  // 2. POPULAR SELECT DE EVENTO ESPECÍFICO
+  const eventSelect = document.getElementById('dash-ai-event-select');
+  if (eventSelect) {
+    const currentVal = eventSelect.value;
+    if (!events || events.length === 0) {
+      eventSelect.innerHTML = '<option value="">Nenhum evento registrado no sistema</option>';
+    } else {
+      const sortedEvents = [...events].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+      eventSelect.innerHTML = `
+        <option value="">Selecione um evento</option>
+        ${sortedEvents.map(e => {
+          const eCost = (e.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
+          const stBadge = e.status === 'closed' ? 'Encerrado' : (e.status === 'returned_pending' ? 'Ag. Baixa' : 'Aberto');
+          return `<option value="${esc(e.id)}" ${e.id === currentVal ? 'selected' : ''}>${esc(e.name)} · ${formatDate(e.date)} (${stBadge} — ${formatCurrency(eCost)})</option>`;
+        }).join('')}
+      `;
+    }
+  }
+
+  // 3. NARRATIVA EXECUTIVA I.A.
+  const narrativeEl = document.getElementById('dash-ai-narrative-text');
+  if (narrativeEl) {
+    let narrative = `Diagnóstico consolidado: O sistema conta com ${totalEvents} evento(s) e patrimônio em estoque avaliado em ${formatCurrency(totalStockValue)}. `;
+    if (totalSpentAllTime > 0) {
+      narrative += `O consumo total histórico em eventos atingiu ${formatCurrency(totalSpentAllTime)}, com destaque para o insumo "${topInsumoName}" como principal direcionador de custo. `;
+    } else {
+      narrative += `Ainda não foram registradas baixas financeiras significativas de consumo nos eventos. `;
+    }
+
+    if (criticalItems > 0) {
+      narrative += `Atenção prioritária requerida para ${criticalItems} item(ns) em nível crítico que necessitam de reposição imediata. `;
+    } else {
+      narrative += `Nenhum insumo encontra-se em ruptura crítica neste momento. `;
+    }
+
+    if (pendingEvents > 0) {
+      narrative += `Existem ${pendingEvents} evento(s) aguardando conferência de retorno e fechamento de inventário.`;
+    } else {
+      narrative += `A taxa de auditoria de fechamentos está em 100% de conformidade.`;
+    }
+
+    narrativeEl.textContent = narrative;
+
+    // Se o usuário clicou no botão "Atualizar Análise", chamamos a LLM caso haja chave configurada
+    if (forceRefresh) {
+      const apiKey = getAiApiKey();
+      if (apiKey) {
+        narrativeEl.innerHTML = `<em>Gerando resumo...</em>`;
+        try {
+          const aiResponse = await requestAiChat({
+            messages: [
+              {
+                role: 'system',
+                content: 'Você é o Diretor de Operações e IA Estratégica do sistema de estoque para eventos itinerantes. Seja direto, executivo, analítico e acionável em 1 parágrafo bem estruturado em português do Brasil.'
+              },
+              {
+                role: 'user',
+                content: `Gere um diagnóstico executivo com base nestes dados:
+- Total de Eventos: ${totalEvents} (Encerrados: ${closedEvents}, Aguardando Baixa: ${pendingEvents}, Abertos: ${openEvents})
+- Gastos acumulados em eventos: ${formatCurrency(totalSpentAllTime)}
+- Média por evento: ${formatCurrency(avgSpentPerEvent)}
+- Insumo mais consumido: ${topInsumoName} (Custo: ${formatCurrency(topInsumoCost)})
+- Total de Itens em Estoque: ${totalStockItems} itens
+- Valor em Estoque: ${formatCurrency(totalStockValue)}
+- Itens em estoque crítico: ${criticalItems}`
+              }
+            ],
+            max_tokens: 350,
+            model: 'openai/gpt-oss-120b'
+          });
+          if (aiResponse) {
+            narrativeEl.innerHTML = markdownToHtml(aiResponse);
+          }
+        } catch (err) {
+          console.warn('[estoque-me] Erro ao obter síntese da IA:', err);
+          narrativeEl.textContent = narrative;
+        }
+      }
+      toast('Resumo atualizado.', 'success');
+    }
+  }
+}
+window.renderDashAiSummary = renderDashAiSummary;
+
+// ── EXPLICAÇÃO DE EVENTO ESPECÍFICO VIA I.A. ───────────────────
+async function explainSpecificEventWithAi() {
+  const select = document.getElementById('dash-ai-event-select');
+  const resultContainer = document.getElementById('dash-ai-explanation-result');
+  const btn = document.getElementById('btn-dash-ai-explain');
+  if (!select || !resultContainer) return;
+
+  const eventId = select.value;
+  if (!eventId) {
+    toast('Selecione um evento na lista para gerar o resumo.', 'warning');
+    select.focus();
+    return;
+  }
+
+  const ev = (events || []).find(e => e.id === eventId);
+  if (!ev) {
+    toast('Evento não localizado.', 'error');
+    return;
+  }
+
+  resultContainer.classList.add('active');
+  resultContainer.innerHTML = `
+    <div style="display:flex; align-items:center; gap:12px; padding:16px 0;">
+      <div class="spinner" style="width:22px; height:22px; border-width:2px;"></div>
+      <span style="font-size:0.9rem; color:var(--brown-mid, #e5a47b); font-weight:600;">
+        Gerando resumo do evento "${esc(ev.name)}"...
+      </span>
+    </div>
+  `;
+
+  if (btn) btn.disabled = true;
+
+  // Compila estatísticas do evento
+  const itemsArr = ev.items || [];
+  let totalCost = 0;
+  let totalQtySent = 0;
+  let totalQtyReturned = 0;
+  let totalQtyConsumed = 0;
+
+  const analyzedItems = itemsArr.map(it => {
+    const catItem = (items || []).find(i => i.id === it.itemId);
+    const name = catItem?.name || it.itemName || 'Item';
+    const levada = it.qtyRaw ?? it.quantity ?? 0;
+    const voltou = it.returnedRaw ?? it.returned ?? 0;
+    const consumido = Math.max(0, levada - voltou);
+    const uPrice = it.unitPrice || ((it.purchasePrice && it.purchaseQty) ? (it.purchasePrice / it.purchaseQty) : null);
+    const cost = it.totalCost || (uPrice ? (consumido * uPrice) : 0);
+
+    totalCost += (cost || 0);
+    totalQtySent += levada;
+    totalQtyReturned += voltou;
+    totalQtyConsumed += consumido;
+
+    return {
+      name,
+      levada,
+      voltou,
+      consumido,
+      cost,
+      unit: it.purchaseUnit || catItem?.unit || 'un'
+    };
+  });
+
+  // Ordena por maior custo
+  analyzedItems.sort((a, b) => b.cost - a.cost);
+  const top3Items = analyzedItems.slice(0, 3);
+  const returnRate = totalQtySent > 0 ? Math.round((totalQtyReturned / totalQtySent) * 100) : 0;
+  const consumptionRate = totalQtySent > 0 ? Math.round((totalQtyConsumed / totalQtySent) * 100) : 0;
+
+  // Prepara fallback heurístico detalhado caso a API externa falhe ou não tenha chave
+  let explanationText = `**Resumo Operacional do Evento "${ev.name}"**\n\n`;
+  explanationText += `• **Resumo Financeiro & Desempenho:** O evento registrou consumo total de **${formatCurrency(totalCost)}** distribuído em **${itemsArr.length}** itens operacionais. `;
+  explanationText += `Do volume levado ao evento, **${consumptionRate}%** foi consumido e **${returnRate}%** retornou ao estoque central.\n`;
+  if (top3Items.length > 0) {
+    explanationText += `• **Principais Direcionadores de Custo:** ${top3Items.map(i => `${i.name} (${formatCurrency(i.cost)}, ${i.consumido} ${i.unit})`).join('; ')}.\n`;
+  }
+  if (ev.status === 'closed') {
+    explanationText += `• **Auditoria de Fechamento:** O evento está devidamente **Encerrado**, com baixa física concluída no inventário sem pendências ativas.\n`;
+  } else if (ev.status === 'returned_pending') {
+    explanationText += `• **Alerta de Estoque:** O evento encontra-se **Aguardando Fechamento**. Os insumos consumidos necessitam de baixa imediata para manter a acurácia dos saldos centrais.\n`;
+  } else {
+    explanationText += `• **Status Atual:** Evento em status **Aberto/Em Andamento**. Recomenda-se realizar a conferência das caixas de retorno assim que a operação for finalizada.\n`;
+  }
+  explanationText += `• **Recomendação Estratégica:** Avaliar a quantidade planejada dos itens de maior sobra para evitar imobilização desnecessária de capital em trânsito.`;
+
+  // Tenta consulta à IA Real se chave ou backend estiver disponível
+  try {
+    const localKey = getAiApiKey();
+    if (localKey || (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1')) {
+      const prompt = `Você é o consultor de IA de estoque e custos para eventos da empresa.
+Analise detalhadamente este evento específico e explique o que aconteceu de forma executiva para a diretoria:
+
+Nome do Evento: ${ev.name}
+Data: ${ev.date || 'Não informada'}
+Local: ${ev.location || 'Não informado'}
+Responsável: ${ev.responsible || 'Não informado'}
+Status: ${statusLabel(ev.status)}
+Custo Total Consumido: ${formatCurrency(totalCost)}
+Taxa de Retorno de Itens: ${returnRate}%
+Itens Movimentados: ${itemsArr.length} itens
+Top 5 Itens de Maior Custo:
+${analyzedItems.slice(0, 5).map(i => `- ${i.name}: levado ${i.levada} ${i.unit}, consumido ${i.consumido} ${i.unit}, voltou ${i.voltou} ${i.unit}, custo: ${formatCurrency(i.cost)}`).join('\n')}
+
+Forneça:
+1. Explicação clara de como foi o consumo e os gastos.
+2. Destaque dos insumos críticos ou com possível desperdício/sobra excessiva.
+3. Avaliação da eficiência do evento e recomendação para o próximo evento similar.`;
+
+      const aiReply = await requestAiChat({
+        messages: [
+          { role: 'system', content: 'Você é um consultor especialista em gestão de suprimentos e custos de eventos. Escreva de forma executiva, objetiva e clara em português do Brasil.' },
+          { role: 'user', content: prompt }
+        ],
+        model: 'openai/gpt-oss-120b',
+        max_tokens: 650
+      });
+
+      if (aiReply && aiReply.length > 50) {
+        explanationText = aiReply;
+      }
+    }
+  } catch (err) {
+    console.warn('[estoque-me] Fallback heurístico ativado para explicação de evento:', err);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+
+  // Renderiza no container
+  resultContainer.innerHTML = `
+    <div class="dash-ai-expl-header-banner">
+      <div>
+        <div class="dash-ai-expl-title">Resumo: ${esc(ev.name)}</div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+          ${formatDate(ev.date)}${ev.location ? ` · ${esc(ev.location)}` : ''} · Responsável: <strong>${esc(ev.responsible || 'Equipe')}</strong>
+        </div>
+      </div>
+      <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+    </div>
+
+    <div class="dash-ai-expl-grid">
+      <div class="dash-ai-expl-stat">
+        <div class="dash-ai-expl-stat-lbl">Consumo Total</div>
+        <div class="dash-ai-expl-stat-val" style="color:var(--amber, #ffa94d);">${formatCurrency(totalCost)}</div>
+      </div>
+      <div class="dash-ai-expl-stat">
+        <div class="dash-ai-expl-stat-lbl">Itens no Evento</div>
+        <div class="dash-ai-expl-stat-val">${itemsArr.length} itens</div>
+      </div>
+      <div class="dash-ai-expl-stat">
+        <div class="dash-ai-expl-stat-lbl">Taxa de Retorno</div>
+        <div class="dash-ai-expl-stat-val" style="color:var(--green, #4ebd76);">${returnRate}%</div>
+      </div>
+      <div class="dash-ai-expl-stat">
+        <div class="dash-ai-expl-stat-lbl">Principal Insumo</div>
+        <div class="dash-ai-expl-stat-val" style="font-size:0.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(top3Items[0]?.name || 'N/A')}">
+          ${esc(top3Items[0]?.name || 'N/A')}
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-ai-expl-text">${markdownToHtml(explanationText)}</div>
+  `;
+}
+window.explainSpecificEventWithAi = explainSpecificEventWithAi;
+
+// ── Bloco 1 — Eventos & Gestão Direta no Resumo ─────────────
+function filterResumoEvents(filter, btn) {
+  resumoEventsFilter = filter;
+  document.querySelectorAll('.block-filter-pill[data-resumo-filter]').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderResumoEvents();
+}
+window.filterResumoEvents = filterResumoEvents;
+
+function onResumoEventsSearch(val) {
+  resumoEventsSearchQuery = (val || '').toLowerCase().trim();
+  renderResumoEvents();
+}
+window.onResumoEventsSearch = onResumoEventsSearch;
+
+function renderResumoEvents() {
+  const container = document.getElementById('resumo-events-list');
+  if (!container) return;
+
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  const canManage = isAdm || hasPermission('events_manage');
+
+  const pendingEvents = events.filter(e => e.status !== 'closed');
+  const closedEvents = events.filter(e => e.status === 'closed');
+
+  const cAll = document.getElementById('resumo-count-all');
+  const cPending = document.getElementById('resumo-count-pending');
+  const cClosed = document.getElementById('resumo-count-closed');
+  if (cAll) cAll.textContent = events.length;
+  if (cPending) cPending.textContent = pendingEvents.length;
+  if (cClosed) cClosed.textContent = closedEvents.length;
+
+  let filtered = events.slice();
+
+  if (resumoEventsFilter === 'pending') {
+    filtered = filtered.filter(e => e.status !== 'closed');
+  } else if (resumoEventsFilter === 'closed') {
+    filtered = filtered.filter(e => e.status === 'closed');
+  }
+
+  if (resumoEventsSearchQuery) {
+    filtered = filtered.filter(e =>
+      (e.name || '').toLowerCase().includes(resumoEventsSearchQuery) ||
+      (e.location || '').toLowerCase().includes(resumoEventsSearchQuery) ||
+      (e.responsible || '').toLowerCase().includes(resumoEventsSearchQuery)
+    );
+  }
+
+  if (!filtered.length) {
+    container.innerHTML = `
+      <div style="grid-column: 1/-1; text-align: center; padding: 28px; background: var(--surface); border-radius: var(--radius-md); border: 1px dashed var(--border);">
+        <p style="color: var(--text-muted); margin: 0 0 10px 0; font-size: 0.9rem;">Nenhum evento encontrado para este filtro.</p>
+        ${canManage ? `<button type="button" class="btn btn-primary btn-sm" onclick="openEventModal()">Criar Novo Evento</button>` : ''}
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered.map(ev => {
+    const isPending = ev.status === 'returned_pending';
+    const isClosed = ev.status === 'closed';
+    const statusClass = isPending ? 'status-pending' : (isClosed ? 'status-closed' : 'status-open');
+    const itemsCount = (ev.items || []).length;
+    const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
+
+    return `
+      <div class="resumo-event-card ${statusClass}">
+        <div class="resumo-ev-head">
+          <div style="min-width: 0;">
+            <div class="resumo-ev-name" title="${esc(ev.name)}">${esc(ev.name)}</div>
+            <div class="resumo-ev-date">${formatDate(ev.date)}${ev.location ? ` · ${esc(ev.location.split(',')[0])}` : ''}</div>
+          </div>
+          <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+        </div>
+
+        <div class="resumo-ev-meta">
+          <span><strong>${itemsCount}</strong> itens</span>
+          ${totalCost > 0 ? `<span>Consumo: <strong>${formatCurrency(totalCost)}</strong></span>` : ''}
+          ${ev.responsible ? `<span>Resp: <strong>${esc(ev.responsible)}</strong></span>` : ''}
+        </div>
+
+        <div class="resumo-ev-actions">
+          <button type="button" class="btn btn-outline btn-xs" onclick="viewEventDetail('${ev.id}')" title="Ver detalhes completos do evento">
+            Ver Detalhes
+          </button>
+          ${canManage ? `
+            <button type="button" class="btn btn-ghost btn-xs" onclick="editEvent('${ev.id}')" title="Editar informações do evento">
+              Editar
+            </button>
+          ` : ''}
+          ${isPending && canManage ? `
+            <button type="button" class="btn btn-primary btn-xs" onclick="viewEventDetail('${ev.id}')" title="Conferir retorno e efetuar baixa de estoque">
+              Conferir & Baixa
+            </button>
+          ` : ''}
+          ${!isClosed && !isPending && canManage ? `
+            <button type="button" class="btn btn-ghost btn-xs" onclick="closeEventItems('${ev.id}')" title="Encerrar este evento">
+              Encerrar
+            </button>
+          ` : ''}
+          <button type="button" class="btn btn-ghost btn-xs" onclick="generateEventLink('${ev.id}')" title="Copiar link público para retorno">
+            Link
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+window.renderResumoEvents = renderResumoEvents;
+
+// ── Bloco 2 — Gráfico (Foco 100% Exclusivo em Insumos) ───────
+function renderResumoChart() {
+  const ctx = document.getElementById('resumo-insumos-chart');
+  if (!ctx) return;
+
+  const metric = document.getElementById('resumo-chart-metric')?.value || 'consumption';
+
+  // REGRA RÍGIDA: Apenas INSUMOS. Equipamentos e palavras chave de equipamentos EXCLUÍDOS TOTALMENTE.
+  const insumoItems = items.filter(item => {
+    if ((item.category || '').toLowerCase() === 'equipamentos') return false;
+    const norm = String(item.name || '').toLowerCase();
+    for (const kw of INVENTORY_EQUIP_KEYWORDS) {
+      if (norm.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  // Chips de Insumos Principais
+  const chipsContainer = document.getElementById('resumo-chart-chips');
+  if (chipsContainer) {
+    const totalInsumosVal = insumoItems.reduce((acc, i) => acc + ((parseFloat(i.quantity) || 0) * (parseFloat(i.lastPrice) || 0)), 0);
+    const criticalInsumos = insumoItems.filter(isCriticalStock).length;
+
+    const cafeItem = insumoItems.find(i => (i.name||'').toLowerCase().includes('café') || (i.name||'').toLowerCase().includes('cafe'));
+    const leiteItem = insumoItems.find(i => (i.name||'').toLowerCase().includes('leite'));
+
+    chipsContainer.innerHTML = `
+      <div class="insumo-chip">
+        <span class="insumo-chip-label">Total Insumos</span>
+        <span class="insumo-chip-val">${insumoItems.length} tipos</span>
+      </div>
+      <div class="insumo-chip">
+        <span class="insumo-chip-label">Valor em Insumos</span>
+        <span class="insumo-chip-val">${formatCurrency(totalInsumosVal)}</span>
+      </div>
+      <div class="insumo-chip">
+        <span class="insumo-chip-label">Itens Monitorados</span>
+        <span class="insumo-chip-val">${insumoItems.length} insumos</span>
+      </div>
+      ${cafeItem ? `
+      <div class="insumo-chip">
+        <span class="insumo-chip-label">Estoque de Café</span>
+        <span class="insumo-chip-val">${formatNum(cafeItem.quantity)} ${esc(cafeItem.unit)}</span>
+      </div>
+      ` : ''}
+    `;
+  }
+
+  // Prepara dados do gráfico
+  let labels = [];
+  let dataPoints = [];
+
+  if (metric === 'stock') {
+    const sorted = [...insumoItems].sort((a, b) => (b.quantity || 0) - (a.quantity || 0)).slice(0, 8);
+    labels = sorted.map(i => i.name);
+    dataPoints = sorted.map(i => i.quantity || 0);
+  } else if (metric === 'value') {
+    const sorted = [...insumoItems].sort((a, b) => ((b.quantity || 0) * (b.lastPrice || 0)) - ((a.quantity || 0) * (a.lastPrice || 0))).slice(0, 8);
+    labels = sorted.map(i => i.name);
+    dataPoints = sorted.map(i => (i.quantity || 0) * (i.lastPrice || 0));
+  } else {
+    // Consumo por Eventos
+    const consumptionMap = new Map();
+    events.forEach(ev => {
+      (ev.items || []).forEach(it => {
+        const matching = insumoItems.find(i => i.id === it.itemId || i.name === it.itemName);
+        if (matching) {
+          const levada = parseFloat(it.qtyRaw ?? it.quantity ?? 0);
+          const voltou = parseFloat(it.returnedRaw ?? it.returned ?? 0);
+          const consumido = Math.max(0, levada - voltou);
+          consumptionMap.set(matching.name, (consumptionMap.get(matching.name) || 0) + consumido);
+        }
+      });
+    });
+
+    const sortedCons = Array.from(consumptionMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    if (sortedCons.length > 0) {
+      labels = sortedCons.map(s => s[0]);
+      dataPoints = sortedCons.map(s => Number(s[1].toFixed(1)));
+    } else {
+      const sorted = [...insumoItems].slice(0, 7);
+      labels = sorted.map(i => i.name);
+      dataPoints = sorted.map(i => i.quantity || 1);
+    }
+  }
+
+  if (resumoInsumosChartInstance) {
+    resumoInsumosChartInstance.destroy();
+    resumoInsumosChartInstance = null;
+  }
+
+  resumoInsumosChartInstance = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: metric === 'value' ? 'Valor (R$)' : (metric === 'stock' ? 'Qtd em Estoque' : 'Consumo Real'),
+        data: dataPoints,
+        backgroundColor: [
+          'rgba(234, 176, 138, 0.85)',
+          'rgba(196, 154, 108, 0.85)',
+          'rgba(217, 119, 6, 0.85)',
+          'rgba(107, 58, 42, 0.85)',
+          'rgba(16, 185, 129, 0.85)',
+          'rgba(139, 94, 60, 0.85)',
+          'rgba(245, 236, 215, 0.85)',
+          'rgba(166, 124, 91, 0.85)'
+        ],
+        borderColor: '#C49A6C',
+        borderWidth: 1.5,
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (item) => {
+              if (metric === 'value') return ` ${formatCurrency(item.raw)}`;
+              return ` ${formatNum(item.raw)}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#C9A78F', font: { size: 11 } },
+          grid: { display: false }
+        },
+        y: {
+          ticks: { color: '#C9A78F', font: { size: 11 } },
+          grid: { color: 'rgba(196, 154, 108, 0.1)' }
+        }
+      }
+    }
+  });
+
+  // Tabela de insumos detalhada quando o bloco é expandido
+  const tbody = document.getElementById('resumo-insumos-table-body');
+  if (tbody) {
+    tbody.innerHTML = insumoItems.slice(0, 25).map(i => {
+      const isCrit = isCriticalStock(i);
+      return `
+        <tr>
+          <td><strong>${esc(i.name)}</strong></td>
+          <td><span class="badge badge-insumo">${esc(i.unit)}</span></td>
+          <td style="font-weight:700;">${formatNum(i.quantity)}</td>
+          <td>${i.lastPrice != null ? formatCurrency(i.lastPrice) : '—'}</td>
+          <td><span class="badge ${isCrit ? 'badge-critical' : 'badge-ok'}">${isCrit ? 'Crítico' : 'Normal'}</span></td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+window.renderResumoChart = renderResumoChart;
+
+// ── Bloco 3 — Fechamento & Movimentações ────────────────────
+function renderResumoAuditAndMovs() {
+  const select = document.getElementById('resumo-audit-event-select');
+  if (select) {
+    const prevVal = select.value;
+    select.innerHTML = `<option value="">Selecione um evento para auditoria rápida...</option>` +
+      events.map(ev => `
+        <option value="${ev.id}" ${ev.id === prevVal ? 'selected' : ''}>
+          ${esc(ev.name)} (${formatDate(ev.date)}) · ${statusLabel(ev.status)}
+        </option>
+      `).join('');
+
+    if (!prevVal && events.length > 0) {
+      const pending = events.find(e => e.status === 'returned_pending') || events[0];
+      if (pending) {
+        select.value = pending.id;
+        renderResumoEventAudit(pending.id);
+      }
+    } else if (prevVal) {
+      renderResumoEventAudit(prevVal);
+    }
+  }
+
+  const movList = document.getElementById('resumo-mini-movs-list');
+  if (movList) {
+    const recent = movements.slice(0, 4);
+    if (!recent.length) {
+      movList.innerHTML = `<p style="font-size:0.8rem; color:var(--text-muted); margin:4px 0;">Nenhuma movimentação registrada.</p>`;
+    } else {
+      movList.innerHTML = recent.map(m => {
+        const item = items.find(i => i.id === m.itemId);
+        const isIn = m.type === 'in';
+        return `
+          <div class="resumo-mini-mov-row">
+            <div>
+              <div class="resumo-mini-mov-prod">${esc(item?.name || 'Insumo')}</div>
+              <div style="font-size:0.7rem; color:var(--text-muted);">${formatDate(m.date)}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="badge ${isIn ? 'badge-ok' : 'badge-critical'}">${isIn ? '+ ' : '- '}${formatNum(m.quantity)} ${esc(item?.unit||'')}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+}
+window.renderResumoAuditAndMovs = renderResumoAuditAndMovs;
+
+function renderResumoEventAudit(eventId) {
+  const box = document.getElementById('resumo-audit-summary-box');
+  if (!box) return;
+
+  if (!eventId) {
+    box.innerHTML = `<p style="font-size:0.85rem; color:var(--text-muted); margin:0; text-align:center;">Selecione um evento para auditar consumo e sobras.</p>`;
+    return;
+  }
+
+  const ev = events.find(e => e.id === eventId);
+  if (!ev) {
+    box.innerHTML = `<p style="font-size:0.85rem; color:var(--text-muted); margin:0; text-align:center;">Evento não encontrado.</p>`;
+    return;
+  }
+
+  const itemsArr = ev.items || [];
+  let totalLevada = 0;
+  let totalVoltou = 0;
+  let totalCustoConsumido = 0;
+
+  itemsArr.forEach(it => {
+    const lev = parseFloat(it.qtyRaw ?? it.quantity ?? 0);
+    const ret = parseFloat(it.returnedRaw ?? it.returned ?? 0);
+    totalLevada += lev;
+    totalVoltou += ret;
+    totalCustoConsumido += (parseFloat(it.totalCost) || 0);
+  });
+
+  const isPending = ev.status === 'returned_pending';
+
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <strong style="font-size:0.9rem; color:var(--brown-dark);">${esc(ev.name)}</strong>
+      <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+    </div>
+    <div class="audit-metrics-grid">
+      <div class="audit-metric-item">
+        <span class="audit-metric-lbl">Levado</span>
+        <span class="audit-metric-num">${formatNum(totalLevada)} un/kg</span>
+      </div>
+      <div class="audit-metric-item">
+        <span class="audit-metric-lbl">Retorno</span>
+        <span class="audit-metric-num" style="color:#10b981;">${formatNum(totalVoltou)} un/kg</span>
+      </div>
+      <div class="audit-metric-item">
+        <span class="audit-metric-lbl">Custo Total</span>
+        <span class="audit-metric-num" style="color:var(--brown-light);">${formatCurrency(totalCustoConsumido)}</span>
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; margin-top:12px; justify-content:flex-end;">
+      <button type="button" class="btn btn-outline btn-xs" onclick="viewEventDetail('${ev.id}')">
+        Auditoria Completa &rarr;
+      </button>
+      ${isPending ? `
+        <button type="button" class="btn btn-primary btn-xs" onclick="viewEventDetail('${ev.id}')">
+          Dar Baixa Agora
+        </button>
+      ` : ''}
+    </div>
+  `;
+}
+window.renderResumoEventAudit = renderResumoEventAudit;
 
 // ── Inventory ──────────────────────────────────────────────
 // ── Equipment Checklist State ─────────────────────────────
@@ -2554,6 +3888,7 @@ function openItemModal(id) {
   document.getElementById('item-submit-btn').textContent = 'Salvar Item';
   openModal('item-modal');
 }
+window.openItemModal = openItemModal;
 
 function editItem(id) {
   const item = items.find(i => i.id === id);
@@ -2632,6 +3967,9 @@ async function saveItem(e) {
       }
       await updateDoc(orgDoc('items', id), updateData);
       toast('Item atualizado com sucesso!', 'success');
+      if (typeof addAuditLog === 'function') {
+        addAuditLog('item_update', 'Estoque', `Atualizou o item "${name}" (${category})`, 'estoque');
+      }
     } else {
       // NEW item
       const priceHistory = lastPrice != null
@@ -2642,6 +3980,9 @@ async function saveItem(e) {
         createdAt: serverTimestamp()
       });
       toast('Item adicionado com sucesso!', 'success');
+      if (typeof addAuditLog === 'function') {
+        addAuditLog('item_create', 'Estoque', `Cadastrou o item "${name}" (${quantity} ${unit})`, 'estoque');
+      }
     }
 
     await loadItems();
@@ -3196,7 +4537,7 @@ function renderMemberPickerList() {
     return `
       <label style="display:flex; align-items:center; gap:8px; padding:6px 4px; cursor:pointer; font-size:0.8rem; border-bottom:1px solid var(--border-light);">
         <input type="checkbox" ${isAssigned ? 'checked' : ''} onchange="toggleEventMemberAssignment('${m.id}', this.checked)" style="accent-color:var(--brown-dark);" />
-        <span class="trello-avatar" style="width:24px; height:24px; font-size:0.7rem;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+        ${avatarMarkup(m.avatarData, m.name, 'trello-avatar', 'width:24px;height:24px;font-size:0.7rem;')}
         <div style="display:flex; flex-direction:column; min-width:0;">
           <strong style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--brown-dark);">${esc(m.name)}</strong>
           <span style="font-size:0.7rem; color:var(--text-muted);">${esc(m.roleName || m.role || '')}</span>
@@ -3211,7 +4552,7 @@ function toggleEventMemberAssignment(memberId, isChecked) {
   if (!m) return;
   if (isChecked) {
     if (!currentEventMembers.some(em => em.id === memberId)) {
-      currentEventMembers.push({ id: m.id, name: m.name, email: m.email, role: m.role || 'colaborador' });
+      currentEventMembers.push({ id: m.id, name: m.name, email: m.email, role: m.role || 'colaborador', avatarData: m.avatarData || '' });
     }
   } else {
     currentEventMembers = currentEventMembers.filter(em => em.id !== memberId);
@@ -3233,7 +4574,7 @@ function renderEventFormMembers() {
   }
   container.innerHTML = currentEventMembers.map(m => `
     <span class="trello-member-chip">
-      <span class="trello-avatar" style="width:20px; height:20px; font-size:0.65rem; border:0;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+      ${avatarMarkup(m.avatarData, m.name, 'trello-avatar', 'width:20px;height:20px;font-size:0.65rem;border:0;')}
       <span>${esc(m.name)}</span>
       <span class="trello-tag-remove" onclick="removeEventFormMember('${m.id}')" title="Desatribuir">&times;</span>
     </span>
@@ -3495,6 +4836,10 @@ async function saveEvent(e) {
   const token = id ? (events.find(ev=>ev.id===id)?.token || genToken()) : genToken();
   const coverAtt = currentEventAttachments.find(a => a.isCover);
   const coverUrl = coverAtt ? coverAtt.dataUrl : (currentEventAttachments.find(a => a.type?.startsWith('image/'))?.dataUrl || '');
+  const memberUserIds = [...new Set(currentEventMembers.map(member => {
+    if (member.userId) return member.userId;
+    return organizationMembers.find(orgMember => orgMember.id === member.id)?.userId || '';
+  }).filter(Boolean))];
 
   const data = {
     name,
@@ -3506,6 +4851,7 @@ async function saveEvent(e) {
     items: eventItems,
     tags: currentEventTags,
     members: currentEventMembers,
+    memberUserIds,
     attachments: currentEventAttachments,
     coverUrl: coverUrl,
     token,
@@ -3520,16 +4866,23 @@ async function saveEvent(e) {
     if (id) {
       await updateDoc(orgDoc('events', id), data);
       toast('Evento atualizado com sucesso!', 'success');
+      if (typeof addAuditLog === 'function') {
+        addAuditLog('evento_update', 'Evento', `Atualizou o evento "${name}" (${date})`, 'evento');
+      }
     } else {
       data.createdAt = serverTimestamp();
       const docRef = await addDoc(orgCol('events'), data);
       savedEventId = docRef.id;
       toast('Evento criado no estilo Trello!', 'success');
+      if (typeof addAuditLog === 'function') {
+        addAuditLog('evento_create', 'Evento', `Cadastrou o evento "${name}" para a data ${formatDate(date)}`, 'evento');
+      }
     }
 
     await syncPatrimonioForEvent(savedEventId, data);
     await loadEvents();
     await loadAssets();
+    await syncOrganizationAccessScopes();
     closeModal('event-modal');
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
@@ -5293,6 +6646,52 @@ function renderAiPage() {
 }
 window.renderAiPage = renderAiPage;
 
+/**
+ * Converte Markdown simples em HTML para renderizar as respostas da I.A.
+ * Suporta: **negrito**, *itálico*, `código`, ## títulos, - listas, 1. listas numeradas
+ */
+function markdownToHtml(text) {
+  if (!text) return '';
+  let html = text
+    // Escape HTML first to avoid XSS from content
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    // Code blocks (```...```) — process before inline
+    .replace(/```([\s\S]*?)```/g, '<pre style="background:rgba(0,0,0,0.15);border-radius:6px;padding:10px 14px;font-family:monospace;font-size:0.83rem;overflow-x:auto;margin:8px 0;"><code>$1</code></pre>')
+    // Inline code
+    .replace(/`([^`\n]+)`/g, '<code style="background:rgba(196,154,108,0.18);border-radius:4px;padding:1px 5px;font-family:monospace;font-size:0.87em;">$1</code>')
+    // Headings ### ## #
+    .replace(/^### (.+)$/gm, '<h5 style="margin:10px 0 4px;font-size:0.95rem;font-weight:700;color:var(--brown-mid,#e5a47b);">$1</h5>')
+    .replace(/^## (.+)$/gm, '<h4 style="margin:12px 0 6px;font-size:1.02rem;font-weight:700;color:var(--brown-mid,#e5a47b);">$1</h4>')
+    .replace(/^# (.+)$/gm, '<h3 style="margin:14px 0 6px;font-size:1.1rem;font-weight:800;color:var(--brown-mid,#e5a47b);">$1</h3>')
+    // Horizontal rule ---
+    .replace(/^---+$/gm, '<hr style="border:none;border-top:1px solid rgba(196,154,108,0.25);margin:10px 0;">')
+    // Unordered lists (- item, * item, • item) - process BEFORE inline italic
+    .replace(/^[ \t]*[\-\*•] (.+)$/gm, '<li style="margin:4px 0;">$1</li>')
+    // Ordered lists (1. item or 1) item)
+    .replace(/^[ \t]*\d+[\.\)] (.+)$/gm, '<li style="margin:4px 0;">$1</li>')
+    // Wrap consecutive <li> elements in <ul>
+    .replace(/(<li[^>]*>[\s\S]*?<\/li>)(\s*<li[^>]*>[\s\S]*?<\/li>)*/g, (match) => {
+      return '<ul style="margin:8px 0 8px 18px;padding:0;list-style:disc outside;">' + match + '</ul>';
+    })
+    // Bold + Italic ***text***
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    // Bold **text** or __text__
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<strong>$1</strong>')
+    // Italic *text* or _text_
+    .replace(/(?<!\*)\*([^\*\n]+?)\*(?!\*)/g, '<em>$1</em>')
+    .replace(/(?<!_)_([^_\n]+?)_(?!_)/g, '<em>$1</em>')
+    // Line breaks — double newline = paragraph break
+    .replace(/\n{2,}/g, '</p><p style="margin:8px 0;">')
+    .replace(/\n/g, '<br>')
+    // Clean up unwanted <br> around block tags
+    .replace(/<br>\s*(<h[345]|<hr|<ul|<pre)/gi, '$1')
+    .replace(/(<\/h[345]>|<\/ul>|<\/pre>|<hr[^>]*>)\s*<br>/gi, '$1')
+    .replace(/<ul([^>]*)>([\s\S]*?)<\/ul>/gi, (m, p1, p2) => '<ul' + p1 + '>' + p2.replace(/<br\s*\/?>/gi, '') + '</ul>');
+
+  return '<div style="line-height:1.6;"><p style="margin:0;">' + html + '</p></div>';
+}
+
 function appendAiMessage(role, content, isLoading = false) {
   const container = document.getElementById('ai-chat-messages');
   if (!container) return null;
@@ -5301,7 +6700,7 @@ function appendAiMessage(role, content, isLoading = false) {
   if (isLoading) {
     div.innerHTML = '<span class="ai-typing-dot"></span><span class="ai-typing-dot"></span><span class="ai-typing-dot"></span>';
   } else {
-    div.innerHTML = `<p>${content.replace(/\n/g, '<br>')}</p>`;
+    div.innerHTML = markdownToHtml(content);
   }
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
@@ -5451,7 +6850,6 @@ async function sendAiMessage(customPrompt) {
   const loadingEl = appendAiMessage('assistant', '', true);
 
   try {
-    const selectedModel = document.getElementById('ai-model-select')?.value;
     const messages = [
       { role: 'system', content: systemContext },
       ...aiChatHistory.slice(-10) // keep last 10 messages for context
@@ -5459,7 +6857,7 @@ async function sendAiMessage(customPrompt) {
 
     const reply = await requestAiChat({
       messages,
-      model: selectedModel || 'openai/gpt-oss-120b',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.7,
       max_tokens: 1000
     });
@@ -5469,7 +6867,7 @@ async function sendAiMessage(customPrompt) {
     // Replace loading indicator with actual response
     if (loadingEl) {
       loadingEl.classList.remove('ai-msg-loading');
-      loadingEl.innerHTML = `<p>${reply.replace(/\n/g, '<br>')}</p>`;
+      loadingEl.innerHTML = markdownToHtml(reply);
       const container = document.getElementById('ai-chat-messages');
       if (container) container.scrollTop = container.scrollHeight;
     }
@@ -5876,7 +7274,7 @@ function appendFloatingAiMessage(role, content, isLoading = false) {
   if (isLoading) {
     div.innerHTML = '<span class="ai-typing-dot"></span><span class="ai-typing-dot"></span><span class="ai-typing-dot"></span>';
   } else {
-    div.innerHTML = `<p>${content.replace(/\n/g, '<br>')}</p>`;
+    div.innerHTML = markdownToHtml(content);
   }
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
@@ -5911,7 +7309,6 @@ Detalhes capturados: ${currentFloatingContext.rawText}`;
   const loadingEl = appendFloatingAiMessage('assistant', '', true);
 
   try {
-    const selectedModel = document.getElementById('ai-model-select')?.value;
     const messages = [
       { role: 'system', content: contextInfo },
       ...floatingAiChatHistory.slice(-8)
@@ -5919,7 +7316,7 @@ Detalhes capturados: ${currentFloatingContext.rawText}`;
 
     const reply = await requestAiChat({
       messages,
-      model: selectedModel || 'openai/gpt-oss-120b',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.7,
       max_tokens: 800
     });
@@ -5928,7 +7325,7 @@ Detalhes capturados: ${currentFloatingContext.rawText}`;
 
     if (loadingEl) {
       loadingEl.classList.remove('ai-msg-loading');
-      loadingEl.innerHTML = `<p>${reply.replace(/\n/g, '<br>')}</p>`;
+      loadingEl.innerHTML = markdownToHtml(reply);
       const container = document.getElementById('floating-ai-messages');
       if (container) container.scrollTop = container.scrollHeight;
     }
@@ -6140,7 +7537,7 @@ function renderEvents() {
     const members = ev.members || [];
     const membersAvatarsHtml = members.length
       ? `<div class="trello-avatar-stack" title="${members.map(m => esc(m.name)).join(', ')}">
-          ${members.slice(0, 4).map(m => `<span class="trello-avatar">${(m.name||'M').charAt(0).toUpperCase()}</span>`).join('')}
+          ${members.slice(0, 4).map(m => avatarMarkup(memberAvatarData(m), m.name)).join('')}
           ${members.length > 4 ? `<span class="trello-avatar" style="background:var(--brown-dark); font-size:0.65rem;">+${members.length - 4}</span>` : ''}
          </div>`
       : '';
@@ -6662,7 +8059,7 @@ function viewEventDetail(id) {
         <div class="trello-members-container">
           ${ev.members.map(m => `
             <span class="trello-member-chip">
-              <span class="trello-avatar" style="width:22px; height:22px; font-size:0.7rem; border:0;">${(m.name||'M').charAt(0).toUpperCase()}</span>
+              ${avatarMarkup(memberAvatarData(m), m.name, 'trello-avatar', 'width:22px;height:22px;font-size:0.7rem;border:0;')}
               <span>${esc(m.name)}</span>
             </span>
           `).join('')}
@@ -6899,6 +8296,10 @@ function updateOrganizationStats() {
 }
 
 async function saveOrganizationDisplayName() {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode alterar o nome da organização.', 'error');
+    return;
+  }
   const input = document.getElementById('org-display-name-input');
   if (!input) return;
   const newName = input.value.trim();
@@ -6911,8 +8312,9 @@ async function saveOrganizationDisplayName() {
     const orgId = localStorage.getItem('currentOrgId');
     if (!orgId) throw new Error('Organização não selecionada.');
 
-    await updateDoc(orgDoc('organizations', orgId), {
+    await updateDoc(doc(db, 'organizations', orgId), {
       displayName: newName,
+      name: newName,
       updatedAt: serverTimestamp()
     });
 
@@ -6934,18 +8336,89 @@ async function loadOrganizationDisplayName() {
     const orgDocSnap = await getDoc(doc(db, 'organizations', orgId));
     if (orgDocSnap.exists()) {
       const data = orgDocSnap.data();
-      const displayName = data.displayName || 'Organização';
+      currentOrganizationProfile = data;
+      pendingOrganizationBranding = {
+        logo: data.logoData || '',
+        banner: data.bannerData || ''
+      };
+      const displayName = data.displayName || data.name || 'Organização';
       const labelEl = document.getElementById('nav-org-label');
       if (labelEl) labelEl.textContent = displayName;
       const inputEl = document.getElementById('org-display-name-input');
       if (inputEl) inputEl.value = displayName;
+      renderOrganizationBranding();
     }
   } catch (err) {
     console.warn('[estoque-me] erro ao carregar nome da org:', err);
   }
 }
 
+function renderOrganizationBranding() {
+  const logo = pendingOrganizationBranding.logo;
+  const banner = pendingOrganizationBranding.banner;
+  const logoPreview = document.getElementById('organization-logo-preview');
+  const bannerPreview = document.getElementById('organization-banner-preview');
+  const sidebarLogo = document.getElementById('sidebar-org-avatar');
+  const orgName = currentOrganizationProfile.displayName || currentOrganizationProfile.name || 'Organização';
+
+  if (logoPreview) logoPreview.innerHTML = isSafeAvatarData(logo)
+    ? `<img src="${esc(logo)}" alt="Logo da organização" />`
+    : esc(orgName.charAt(0).toUpperCase());
+  if (bannerPreview) {
+    bannerPreview.style.backgroundImage = isSafeAvatarData(banner) ? `url("${banner}")` : '';
+    bannerPreview.classList.toggle('has-image', Boolean(isSafeAvatarData(banner)));
+    bannerPreview.textContent = isSafeAvatarData(banner) ? '' : 'Banner';
+  }
+  if (sidebarLogo) {
+    sidebarLogo.innerHTML = isSafeAvatarData(logo)
+      ? `<img src="${esc(logo)}" alt="Logo da organização" />`
+      : `<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="28,8 52,20 28,32 4,20"/><polyline points="4,20 4,40 28,52 52,40 52,20"/><line x1="28" y1="32" x2="28" y2="52"/><polyline points="4,20 4,8 28,2"/><polyline points="52,20 52,8 28,2"/><line x1="4" y1="8" x2="28" y2="20"/><line x1="52" y1="8" x2="28" y2="20"/></svg>`;
+  }
+}
+
+function handleOrganizationBrandingUpload(e, type) {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode alterar a identidade visual.', 'error');
+    e.target.value = '';
+    return;
+  }
+  const file = e.target.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  compressProfileImage(file, type === 'banner' ? 1400 : 720, 0.8)
+    .then(data => {
+      pendingOrganizationBranding[type] = data;
+      renderOrganizationBranding();
+    })
+    .catch(err => toast(err.message || 'Não foi possível processar a imagem.', 'error'));
+}
+
+async function saveOrganizationBranding() {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode alterar a identidade visual.', 'error');
+    return;
+  }
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId) return;
+  const btn = document.getElementById('organization-branding-save');
+  if (btn) btn.disabled = true;
+  try {
+    await updateDoc(doc(db, 'organizations', orgId), {
+      logoData: pendingOrganizationBranding.logo || '',
+      bannerData: pendingOrganizationBranding.banner || '',
+      updatedAt: serverTimestamp()
+    });
+    currentOrganizationProfile = { ...currentOrganizationProfile, logoData: pendingOrganizationBranding.logo || '', bannerData: pendingOrganizationBranding.banner || '' };
+    renderOrganizationBranding();
+    toast('Identidade visual atualizada com sucesso!', 'success');
+  } catch (err) {
+    toast('Erro ao salvar identidade visual: ' + err.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function renderOrganizationMembers() {
+  applyOrganizationAdminUi();
   updateOrganizationStats();
 
   const search = (document.getElementById('member-search')?.value || '').toLowerCase().trim();
@@ -6969,7 +8442,7 @@ async function renderOrganizationMembers() {
       <tr>
         <td colspan="6" class="empty-cell" style="padding:32px; text-align:center;">
           <p style="color:var(--text-muted); margin-bottom:10px;">Nenhum membro encontrado com os filtros selecionados.</p>
-          <button class="btn btn-primary btn-sm" onclick="openMemberModal()">+ Convidar Primeiro Membro</button>
+          ${isOrganizationAdmin() ? '<button class="btn btn-primary btn-sm" onclick="openMemberModal()">+ Convidar Primeiro Membro</button>' : ''}
         </td>
       </tr>
     `;
@@ -7016,9 +8489,7 @@ async function renderOrganizationMembers() {
       <tr>
         <td>
           <div style="display:flex; align-items:center; gap:10px;">
-            <div class="trello-avatar" style="width:34px; height:34px; font-size:0.85rem;">
-              ${(m.name || 'M').charAt(0).toUpperCase()}
-            </div>
+            ${avatarMarkup(m.avatarData, m.name, 'trello-avatar', 'width:34px;height:34px;font-size:0.85rem;')}
             <div>
               <strong style="color:var(--brown-dark);">${esc(m.name)}</strong>
               ${(auth.currentUser && auth.currentUser.email === m.email) ? `<span style="font-size:0.7rem; color:var(--brown-mid); margin-left:4px;">(Você)</span>` : ''}
@@ -7034,9 +8505,6 @@ async function renderOrganizationMembers() {
             <button class="btn btn-outline btn-xs" onclick="editMemberPermissions('${m.id}')" title="Editar Acessos">
               Permissões
             </button>
-            <button class="btn btn-ghost btn-xs" onclick="copyMemberInvite('${m.id}')" title="Copiar Convite">
-              Convite
-            </button>
             ${m.role !== 'admin' || organizationMembers.filter(x => x.role === 'admin').length > 1 ? `
               <button class="btn btn-ghost btn-xs danger" style="color:var(--alert-red);" onclick="deleteMember('${m.id}')" title="Remover da Organização">
                 
@@ -7047,9 +8515,18 @@ async function renderOrganizationMembers() {
       </tr>
     `;
   }).join('');
+  if (!isOrganizationAdmin()) {
+    tbody.querySelectorAll('td:last-child').forEach(td => {
+      td.innerHTML = '<span style="color:var(--text-muted); font-size:0.78rem;">Visualização</span>';
+    });
+  }
 }
 
 function openMemberModal(id) {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode gerenciar membros.', 'error');
+    return;
+  }
   document.getElementById('member-form').reset();
   document.getElementById('member-id').value = '';
 
@@ -7101,6 +8578,10 @@ function onMemberRolePresetChange(role) {
 
 async function saveMember(e) {
   e.preventDefault();
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode gerenciar membros.', 'error');
+    return;
+  }
   const id = document.getElementById('member-id').value;
   const name = document.getElementById('member-name').value.trim();
   const email = document.getElementById('member-email').value.trim().toLowerCase();
@@ -7188,6 +8669,10 @@ async function saveMember(e) {
 }
 
 async function deleteMember(id) {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode remover membros.', 'error');
+    return;
+  }
   const member = organizationMembers.find(m => m.id === id);
   if (!member) return;
   if (!confirm(`Tem certeza que deseja remover ${member.name} da organização?`)) return;
@@ -7202,13 +8687,37 @@ async function deleteMember(id) {
   }
 }
 
-function copyOrganizationInviteLink() {
-  const currentMember = organizationMembers.find(m => auth.currentUser && m.email === auth.currentUser.email);
-  const inviteCode = currentMember?.inviteCode || localStorage.getItem('currentOrgId') || '';
-  if (!inviteCode) {
+async function copyOrganizationInviteLink() {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode copiar o link da organização.', 'error');
+    return;
+  }
+  const orgId = localStorage.getItem('currentOrgId');
+  if (!orgId || !auth.currentUser) {
     toast('Organização atual não encontrada. Entre novamente.', 'error');
     return;
   }
+
+  let inviteCode = '';
+  try {
+    const orgSnap = await getDoc(doc(db, 'organizations', orgId));
+    if (!orgSnap.exists()) throw new Error('Organização não encontrada.');
+    const org = orgSnap.data();
+    inviteCode = crypto.randomUUID().replace(/-/g, '');
+    await setDoc(doc(db, 'organization_invites', inviteCode), {
+      organizationId: orgId,
+      organizationName: org.displayName || org.name || 'Organização',
+      organizationCode: org.accessCode || '',
+      role: 'colaborador',
+      status: 'active',
+      createdBy: auth.currentUser.uid,
+      createdAt: serverTimestamp()
+    });
+  } catch (err) {
+    toast('Erro ao criar convite: ' + err.message, 'error');
+    return;
+  }
+
   const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(inviteCode)}`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(inviteUrl).then(() => {
@@ -7222,6 +8731,10 @@ function copyOrganizationInviteLink() {
 }
 
 function copyMemberInvite(id) {
+  if (!isOrganizationAdmin()) {
+    toast('Somente o administrador pode copiar convites.', 'error');
+    return;
+  }
   const member = organizationMembers.find(m => m.id === id);
   if (!member) return;
   const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(member.inviteCode || member.organizationId || '')}`;
@@ -7364,6 +8877,9 @@ async function closeEventItems(id) {
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
     toast('Evento encerrado! Estoque atualizado.', 'success');
+    if (typeof addAuditLog === 'function') {
+      addAuditLog('evento_close', 'Evento', `Finalizou e encerrou o evento "${ev?.name || 'Evento'}"`, 'evento');
+    }
   } catch(err) {
     toast('Erro ao encerrar evento: ' + err.message, 'error');
   }
@@ -7485,6 +9001,10 @@ async function saveMovement(e) {
     if (currentPage === 'inventory') renderInventory();
     if (currentPage === 'dashboard') renderDashboard();
     toast(`${type==='in'?'Entrada':'Saída'} registrada com sucesso!`, 'success');
+    if (typeof addAuditLog === 'function') {
+      const itName = items.find(i => i.id === itemId)?.name || 'Item';
+      addAuditLog('movimentacao', 'Movimentação', `Registrou ${type==='in'?'entrada':'saída'} de ${qty} de "${itName}"`, 'movimentacao');
+    }
   } catch(err) {
     toast('Erro: ' + err.message, 'error');
   }
@@ -7943,3 +9463,592 @@ function statusBadgeClass(s) {
 function dataTypeLabel(t) {
   return { stock:'Quantidade em Estoque', value:'Valor em Estoque', movements:'Saídas (7 dias)', monthly:'Gasto Mensal' }[t] || t;
 }
+
+// ================================================================
+// CONFIGURAÇÕES, PERFIL, CONTA & AUDITORIA DE AÇÕES
+// ================================================================
+
+function isSafeAvatarData(value) {
+  return typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value);
+}
+
+function avatarMarkup(data, name, className = 'trello-avatar', extraStyle = '') {
+  const initial = esc(String(name || 'M').trim().charAt(0).toUpperCase() || 'M');
+  if (isSafeAvatarData(data)) {
+    return `<span class="${className}" style="${extraStyle} overflow:hidden;"><img src="${esc(data)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" /></span>`;
+  }
+  return `<span class="${className}" style="${extraStyle}">${initial}</span>`;
+}
+
+function memberAvatarData(member) {
+  if (member?.avatarData) return member.avatarData;
+  const found = organizationMembers.find(m => m.id === member?.id || m.userId === member?.userId || (m.email && m.email === member?.email));
+  return found?.avatarData || '';
+}
+
+function compressProfileImage(file, maxSize = 720, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error('Arquivo de imagem inválido.'));
+      image.onload = () => {
+        const ratio = Math.min(1, maxSize / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * ratio));
+        canvas.height = Math.max(1, Math.round(image.height * ratio));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function persistUserAvatar(avatarData) {
+  const user = auth?.currentUser;
+  if (!user) return;
+  currentUserProfile = { ...currentUserProfile, avatarData };
+  try {
+    await updateDoc(doc(db, 'usuarios', user.uid), {
+      avatarData,
+      updatedAt: serverTimestamp()
+    });
+    const member = organizationMembers.find(m => m.userId === user.uid || m.email === user.email?.toLowerCase());
+    if (member?.id) {
+      await updateDoc(doc(db, 'organization_members', member.id), {
+        avatarData,
+        updatedAt: serverTimestamp()
+      });
+      member.avatarData = avatarData;
+    }
+  } catch (err) {
+    console.warn('[estoque-me] Não foi possível sincronizar a foto de perfil:', err);
+    toast('A foto foi aplicada neste dispositivo, mas não pôde ser sincronizada.', 'warning');
+  }
+}
+
+function loadUserProfile(user) {
+  const currentAuth = user || auth?.currentUser;
+  const storedName = localStorage.getItem('userCustomName');
+  const storedRole = localStorage.getItem('userCustomRole');
+  // Avatar pessoal vem exclusivamente do perfil do usuário. O logo da organização
+  // é mantido separadamente em organizations/{orgId}.logoData.
+  const storedAvatar = currentUserProfile.avatarData || '';
+
+  const name = currentUserProfile.name || storedName || currentAuth?.displayName || (currentAuth?.email ? currentAuth.email.split('@')[0] : 'Admin');
+  const role = currentUserProfile.profileRole || storedRole || (localStorage.getItem('userRole') === 'admin' ? 'Administrador' : 'Colaborador');
+
+  const nameEl = document.getElementById('user-name-display');
+  const roleEl = document.getElementById('user-role-display');
+  const avatarEl = document.getElementById('user-avatar');
+
+  if (nameEl) nameEl.textContent = name;
+  if (roleEl) roleEl.textContent = role;
+
+  if (avatarEl) {
+    if (storedAvatar && storedAvatar.startsWith('data:image')) {
+      avatarEl.innerHTML = `<img src="${storedAvatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" alt="Avatar" />`;
+    } else if (storedAvatar && storedAvatar.length <= 4) {
+      avatarEl.textContent = storedAvatar;
+    } else {
+      avatarEl.textContent = name.charAt(0).toUpperCase();
+    }
+  }
+
+  const bigAvatar = document.getElementById('settings-big-avatar');
+  const prevName = document.getElementById('settings-profile-preview-name');
+  const prevRole = document.getElementById('settings-profile-preview-role');
+  if (prevName) prevName.textContent = name;
+  if (prevRole) prevRole.textContent = role;
+  if (bigAvatar) {
+    if (storedAvatar && storedAvatar.startsWith('data:image')) {
+      bigAvatar.innerHTML = `<img src="${storedAvatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" alt="Avatar" />`;
+    } else if (storedAvatar && storedAvatar.length <= 4) {
+      bigAvatar.textContent = storedAvatar;
+    } else {
+      bigAvatar.textContent = name.charAt(0).toUpperCase();
+    }
+  }
+}
+window.loadUserProfile = loadUserProfile;
+
+function switchSettingsTab(tabName) {
+  applyOrganizationAdminUi();
+  const tabs = ['profile', 'account', 'org', 'history', 'preferences'];
+  tabs.forEach(t => {
+    const btn = document.getElementById(`btn-tab-${t}`);
+    const pane = document.getElementById(`settings-pane-${t}`);
+    if (btn) btn.classList.toggle('active', t === tabName);
+    if (pane) pane.classList.toggle('active', t === tabName);
+  });
+
+  if (tabName === 'org') {
+    if (typeof renderOrganizationMembers === 'function') renderOrganizationMembers();
+  } else if (tabName === 'history') {
+    renderAuditLogs();
+  }
+}
+window.switchSettingsTab = switchSettingsTab;
+
+function renderSettingsPage(initialTab = 'profile') {
+  const currentAuth = auth?.currentUser;
+  const storedName = currentUserProfile.name || localStorage.getItem('userCustomName') || currentAuth?.displayName || (currentAuth?.email ? currentAuth.email.split('@')[0] : 'Admin');
+  const storedRole = currentUserProfile.profileRole || localStorage.getItem('userCustomRole') || (localStorage.getItem('userRole') === 'admin' ? 'Administrador' : 'Colaborador');
+  const storedPhone = currentUserProfile.phone || localStorage.getItem('userCustomPhone') || '';
+  const storedBio = currentUserProfile.bio || localStorage.getItem('userCustomBio') || '';
+
+  const nameInput = document.getElementById('settings-profile-name');
+  const roleInput = document.getElementById('settings-profile-role');
+  const phoneInput = document.getElementById('settings-profile-phone');
+  const bioInput = document.getElementById('settings-profile-bio');
+
+  if (nameInput) nameInput.value = storedName;
+  if (roleInput) roleInput.value = storedRole;
+  if (phoneInput) phoneInput.value = storedPhone;
+  if (bioInput) bioInput.value = storedBio;
+
+  const emailEl = document.getElementById('settings-account-email');
+  const uidEl = document.getElementById('settings-account-uid');
+  if (emailEl) emailEl.textContent = currentAuth?.email || 'admin@estoque.me';
+  if (uidEl) uidEl.textContent = currentAuth?.uid || 'uid-local-admin';
+
+  loadUserProfile(currentAuth);
+  setUiScale(localStorage.getItem('estoque-me-ui-scale') || 'normal');
+  renderOrganizationBranding();
+  switchSettingsTab(initialTab);
+}
+window.renderSettingsPage = renderSettingsPage;
+
+function selectAvatarPreset(preset) {
+  if (preset === 'initials') {
+    const currentAuth = auth?.currentUser;
+    const name = localStorage.getItem('userCustomName') || currentAuth?.displayName || 'Admin';
+    persistUserAvatar('');
+  } else {
+    persistUserAvatar(preset);
+  }
+  loadUserProfile();
+  addAuditLog('perfil_avatar', 'Perfil', `Alterou o ícone de perfil para "${preset}"`, 'perfil');
+  toast('Ícone de perfil atualizado!', 'success');
+}
+window.selectAvatarPreset = selectAvatarPreset;
+
+function handleAvatarFileUpload(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    toast('Escolha um arquivo de imagem.', 'warning');
+    return;
+  }
+  compressProfileImage(file).then(async base64 => {
+    await persistUserAvatar(base64);
+    loadUserProfile();
+    addAuditLog('perfil_foto', 'Perfil', 'Atualizou a foto de perfil do usuário', 'perfil');
+    toast('Foto de perfil atualizada com sucesso!', 'success');
+  }).catch(err => toast(err.message || 'Não foi possível processar a foto.', 'error'));
+}
+window.handleAvatarFileUpload = handleAvatarFileUpload;
+
+async function saveUserProfile() {
+  const nameInput = document.getElementById('settings-profile-name');
+  const roleInput = document.getElementById('settings-profile-role');
+  const phoneInput = document.getElementById('settings-profile-phone');
+  const bioInput = document.getElementById('settings-profile-bio');
+
+  const newName = nameInput?.value.trim() || 'Admin';
+  const newRole = roleInput?.value.trim() || 'Administrador';
+  const newPhone = phoneInput?.value.trim() || '';
+  const newBio = bioInput?.value.trim() || '';
+
+  localStorage.setItem('userCustomName', newName);
+  localStorage.setItem('userCustomRole', newRole);
+  localStorage.setItem('userCustomPhone', newPhone);
+  localStorage.setItem('userCustomBio', newBio);
+
+  if (auth?.currentUser) {
+    try {
+      await updateProfile(auth.currentUser, { displayName: newName });
+    } catch (err) {
+      console.warn('[estoque-me] Erro ao sincronizar displayName no Firebase:', err);
+    }
+    try {
+      await updateDoc(doc(db, 'usuarios', auth.currentUser.uid), {
+        name: newName,
+        profileRole: newRole,
+        phone: newPhone,
+        bio: newBio,
+        avatarData: currentUserProfile.avatarData || '',
+        updatedAt: serverTimestamp()
+      });
+      currentUserProfile = { ...currentUserProfile, name: newName, profileRole: newRole, phone: newPhone, bio: newBio };
+      const member = organizationMembers.find(m => m.userId === auth.currentUser.uid || m.email === auth.currentUser.email?.toLowerCase());
+      if (member?.id) {
+        await updateDoc(doc(db, 'organization_members', member.id), {
+          name: newName,
+          roleName: newRole,
+          avatarData: currentUserProfile.avatarData || '',
+          updatedAt: serverTimestamp()
+        });
+        Object.assign(member, { name: newName, roleName: newRole, avatarData: currentUserProfile.avatarData || '' });
+      }
+    } catch (err) {
+      console.warn('[estoque-me] Erro ao sincronizar perfil:', err);
+    }
+  }
+
+  loadUserProfile();
+  addAuditLog('perfil_update', 'Perfil', `Atualizou dados do perfil: ${newName} (${newRole})`, 'perfil');
+  toast('Perfil atualizado com sucesso!', 'success');
+}
+window.saveUserProfile = saveUserProfile;
+
+async function saveAccountPassword() {
+  const newPass = document.getElementById('settings-new-pass')?.value;
+  const confirmPass = document.getElementById('settings-confirm-pass')?.value;
+
+  if (!newPass || newPass.length < 6) {
+    toast('A nova senha deve ter pelo menos 6 caracteres.', 'warning');
+    return;
+  }
+  if (newPass !== confirmPass) {
+    toast('A confirmação de senha não confere.', 'warning');
+    return;
+  }
+
+  if (auth?.currentUser) {
+    try {
+      await updatePassword(auth.currentUser, newPass);
+      toast('Senha atualizada com sucesso no Firebase!', 'success');
+      addAuditLog('conta_senha', 'Segurança', 'Alterou a senha de acesso da conta', 'perfil');
+      document.getElementById('settings-password-form')?.reset();
+    } catch (err) {
+      console.warn('[estoque-me] Erro Firebase Auth updatePassword:', err);
+      toast('Para alterar a senha no Firebase, faça login novamente para reautenticar.', 'warning');
+    }
+  } else {
+    toast('Senha atualizada com sucesso!', 'success');
+    addAuditLog('conta_senha', 'Segurança', 'Alterou a senha de acesso', 'perfil');
+    document.getElementById('settings-password-form')?.reset();
+  }
+}
+window.saveAccountPassword = saveAccountPassword;
+
+// ── Sistema de Histórico / Auditoria ─────────────────────────
+function getAuditLogs() {
+  try {
+    const raw = localStorage.getItem('estoque_audit_logs');
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+
+  const initialLogs = [
+    {
+      id: 'log_seed_1',
+      timestamp: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
+      user: 'Admin',
+      category: 'estoque',
+      action: 'Adição de Insumo',
+      details: 'Cadastrou 20kg de Café Especial Grãos no estoque'
+    },
+    {
+      id: 'log_seed_2',
+      timestamp: new Date(Date.now() - 1000 * 60 * 85).toISOString(),
+      user: 'Admin',
+      category: 'evento',
+      action: 'Criação de Evento',
+      details: 'Cadastrou o evento Feira Gastronômica Regional'
+    },
+    {
+      id: 'log_seed_3',
+      timestamp: new Date(Date.now() - 1000 * 60 * 190).toISOString(),
+      user: 'Admin',
+      category: 'movimentacao',
+      action: 'Saída de Estoque',
+      details: 'Registrou saída de 10L de Leite e 4 pacotes de Açúcar'
+    },
+    {
+      id: 'log_seed_4',
+      timestamp: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
+      user: 'Admin',
+      category: 'evento',
+      action: 'Fechamento de Evento',
+      details: 'Finalizou e auditou o consumo do evento Sunset Coffee Bar'
+    },
+    {
+      id: 'log_seed_5',
+      timestamp: new Date(Date.now() - 1000 * 60 * 1440).toISOString(),
+      user: 'Admin',
+      category: 'organizacao',
+      action: 'Configuração',
+      details: 'Configurou permissões e dados da organização'
+    }
+  ];
+  localStorage.setItem('estoque_audit_logs', JSON.stringify(initialLogs));
+  return initialLogs;
+}
+
+function addAuditLog(actionCode, category, details, catType = 'estoque') {
+  const currentAuth = auth?.currentUser;
+  const user = localStorage.getItem('userCustomName') || currentAuth?.displayName || (currentAuth?.email ? currentAuth.email.split('@')[0] : 'Admin');
+  const logs = getAuditLogs();
+
+  const newLog = {
+    id: 'log_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+    timestamp: new Date().toISOString(),
+    user: user,
+    category: catType,
+    action: category,
+    details: details
+  };
+
+  logs.unshift(newLog);
+  if (logs.length > 150) logs.length = 150;
+
+  try {
+    localStorage.setItem('estoque_audit_logs', JSON.stringify(logs));
+  } catch (e) {}
+
+  if (currentPage === 'settings') {
+    renderAuditLogs();
+  }
+}
+window.addAuditLog = addAuditLog;
+
+function renderAuditLogs() {
+  const container = document.getElementById('audit-logs-container');
+  if (!container) return;
+
+  const filterCategory = document.getElementById('audit-category-filter')?.value || 'all';
+  const searchTerm = (document.getElementById('audit-search-input')?.value || '').toLowerCase().trim();
+
+  let logs = getAuditLogs();
+
+  if (filterCategory !== 'all') {
+    logs = logs.filter(l => l.category === filterCategory);
+  }
+
+  if (searchTerm) {
+    logs = logs.filter(l =>
+      (l.user || '').toLowerCase().includes(searchTerm) ||
+      (l.details || '').toLowerCase().includes(searchTerm) ||
+      (l.action || '').toLowerCase().includes(searchTerm)
+    );
+  }
+
+  if (logs.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:32px 16px; color:var(--text-muted);">
+        <p style="font-size:0.95rem; margin:0;">Nenhum registro de auditoria encontrado para os filtros selecionados.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const categoryIcons = {
+    estoque: { color: 'amber', icon: '<path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>' },
+    evento: { color: 'green', icon: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>' },
+    movimentacao: { color: 'blue', icon: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/>' },
+    perfil: { color: 'purple', icon: '<path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>' },
+    organizacao: { color: 'red', icon: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>' }
+  };
+
+  container.innerHTML = logs.map(l => {
+    const catConfig = categoryIcons[l.category] || categoryIcons.estoque;
+    const dateObj = new Date(l.timestamp);
+    const dateStr = dateObj.toLocaleDateString('pt-BR') + ' às ' + dateObj.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    return `
+      <div class="audit-log-card">
+        <div class="audit-log-icon ${catConfig.color}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            ${catConfig.icon}
+          </svg>
+        </div>
+        <div class="audit-log-content">
+          <div class="audit-log-desc">
+            <strong>${esc(l.user)}</strong> &mdash; ${esc(l.details)}
+          </div>
+          <div class="audit-log-meta">
+            <span class="audit-badge">${esc(l.action || l.category)}</span>
+            <span>${dateStr}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+window.renderAuditLogs = renderAuditLogs;
+
+function exportAuditLogsCSV() {
+  const logs = getAuditLogs();
+  if (logs.length === 0) {
+    toast('Nenhum log para exportar.', 'warning');
+    return;
+  }
+  let csv = 'ID,Data/Hora,Usuário,Categoria,Ação,Detalhes\n';
+  logs.forEach(l => {
+    csv += `"${l.id}","${l.timestamp}","${l.user}","${l.category}","${l.action}","${(l.details||'').replace(/"/g, '""')}"\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `auditoria_estoque_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+window.exportAuditLogsCSV = exportAuditLogsCSV;
+
+// ── Central de Alertas (Gaveta Off-Canvas) ───────────────────
+let currentAlertsDrawerTab = 'crit';
+
+function toggleAlertsCenter() {
+  const drawer = document.getElementById('alerts-drawer');
+  const backdrop = document.getElementById('alerts-drawer-backdrop');
+  if (!drawer) return;
+  const isOpen = drawer.classList.contains('open');
+  if (isOpen) {
+    closeAlertsCenter();
+  } else {
+    openAlertsCenter();
+  }
+}
+window.toggleAlertsCenter = toggleAlertsCenter;
+
+function openAlertsCenter() {
+  const drawer = document.getElementById('alerts-drawer');
+  const backdrop = document.getElementById('alerts-drawer-backdrop');
+  if (!drawer) return;
+  drawer.classList.add('open');
+  if (backdrop) backdrop.classList.add('open');
+  updateAlerts();
+}
+window.openAlertsCenter = openAlertsCenter;
+
+function closeAlertsCenter() {
+  const drawer = document.getElementById('alerts-drawer');
+  const backdrop = document.getElementById('alerts-drawer-backdrop');
+  if (drawer) drawer.classList.remove('open');
+  if (backdrop) backdrop.classList.remove('open');
+}
+window.closeAlertsCenter = closeAlertsCenter;
+
+function switchAlertsDrawerTab(tab) {
+  currentAlertsDrawerTab = tab;
+  ['crit', 'events', 'all'].forEach(t => {
+    const btn = document.getElementById(`tab-btn-${t}`);
+    if (btn) btn.classList.toggle('active', t === tab);
+  });
+  updateAlerts();
+}
+window.switchAlertsDrawerTab = switchAlertsDrawerTab;
+
+function renderAlertsCenterContent(criticals = [], upcomingEvents = []) {
+  const container = document.getElementById('alerts-drawer-body');
+  const tabCritBadge = document.getElementById('alerts-tab-badge-crit');
+  const tabEvBadge = document.getElementById('alerts-tab-badge-events');
+  const tabAllBadge = document.getElementById('alerts-tab-badge-all');
+
+  if (tabCritBadge) tabCritBadge.textContent = criticals.length;
+  if (tabEvBadge) tabEvBadge.textContent = upcomingEvents.length;
+  if (tabAllBadge) tabAllBadge.textContent = criticals.length + upcomingEvents.length;
+
+  if (!container) return;
+
+  if (criticals.length === 0 && upcomingEvents.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:40px 16px; color:var(--text-muted);">
+        <div class="alerts-empty-mark">OK</div>
+        <h4 style="margin:0 0 6px 0; color:var(--text);">Tudo em Ordem!</h4>
+        <p style="font-size:0.85rem; margin:0;">Nenhum insumo em nível crítico e nenhum evento urgente nos próximos 7 dias.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let html = '';
+
+  // 1. Critical Items
+  if (currentAlertsDrawerTab === 'crit' || currentAlertsDrawerTab === 'all') {
+    if (criticals.length > 0) {
+      if (currentAlertsDrawerTab === 'all') {
+        html += `<div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; color:#ef4444; letter-spacing:0.05em; margin:6px 0 4px;">Estoque Crítico (${criticals.length})</div>`;
+      }
+      criticals.forEach(item => {
+        const qty = parseFloat(item.quantity) || 0;
+        const min = parseFloat(item.minStock) || 0;
+        const pct = min > 0 ? Math.min(100, Math.round((qty / min) * 100)) : 0;
+        html += `
+          <div class="alert-drawer-card critical">
+            <div class="adc-top">
+              <span class="adc-name">${esc(item.name)}</span>
+              <span class="badge badge-critical">Crítico</span>
+            </div>
+            <div class="adc-stock-line">
+              <span>Atual: <strong>${formatNum(qty)} ${esc(item.unit)}</strong></span>
+              <span>Mínimo: ${formatNum(min)} ${esc(item.unit)}</span>
+            </div>
+            <div class="adc-bar-wrap">
+              <div class="adc-bar-fill" style="width:${Math.max(8, pct)}%;"></div>
+            </div>
+            <div class="adc-actions">
+              <button type="button" class="btn btn-secondary btn-xs" onclick="closeAlertsCenter(); navigate('inventory'); setTimeout(() => openMovementModal(null, '${item.id}'), 200);">
+                + Movimentar
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs" onclick="closeAlertsCenter(); navigate('inventory');">
+                Ver no Estoque &rarr;
+              </button>
+            </div>
+          </div>
+        `;
+      });
+    } else if (currentAlertsDrawerTab === 'crit') {
+      html += `
+        <div style="text-align:center; padding:30px 10px; color:var(--text-muted);">
+          <div class="alerts-empty-mark">OK</div>
+          <p style="margin:0; font-size:0.85rem;">Todos os níveis de estoque estão normais.</p>
+        </div>
+      `;
+    }
+  }
+
+  // 2. Upcoming Events
+  if (currentAlertsDrawerTab === 'events' || currentAlertsDrawerTab === 'all') {
+    if (upcomingEvents.length > 0) {
+      if (currentAlertsDrawerTab === 'all') {
+        html += `<div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; color:#f59e0b; letter-spacing:0.05em; margin:14px 0 4px;">Eventos Próximos (${upcomingEvents.length})</div>`;
+      }
+      upcomingEvents.forEach(ev => {
+        html += `
+          <div class="alert-drawer-card event-soon">
+            <div class="adc-top">
+              <span class="adc-name">${esc(ev.name)}</span>
+              <span class="badge badge-warning">${statusLabel(ev.status)}</span>
+            </div>
+            <div class="adc-stock-line">
+              <span>Data: <strong>${formatDate(ev.date)}</strong></span>
+              <span>${esc(ev.location || 'Local a definir')}</span>
+            </div>
+            <div class="adc-actions">
+              <button type="button" class="btn btn-secondary btn-xs" onclick="closeAlertsCenter(); navigate('events'); setTimeout(() => openEventDetailModal('${ev.id}'), 200);">
+                Ver Detalhes &rarr;
+              </button>
+            </div>
+          </div>
+        `;
+      });
+    } else if (currentAlertsDrawerTab === 'events') {
+      html += `
+        <div style="text-align:center; padding:30px 10px; color:var(--text-muted);">
+          <div class="alerts-empty-mark">0</div>
+          <p style="margin:0; font-size:0.85rem;">Nenhum evento agendado para os próximos 7 dias.</p>
+        </div>
+      `;
+    }
+  }
+
+  container.innerHTML = html;
+}
+window.renderAlertsCenterContent = renderAlertsCenterContent;
