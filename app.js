@@ -34,6 +34,30 @@ import {
 
 // ── Firebase Init ──────────────────────────────────────────
 import firebaseConfig from './firebase-config.js';
+import {
+  activeCustomColumns,
+  clampAgendaDimension,
+  CUSTOM_AGENDA_SIZE,
+  CUSTOM_COLUMN_COLORS,
+  customColumnIdForEvent,
+  PERIOD_COLUMNS,
+  dateForPeriodColumn,
+  getMonthColumns,
+  groupEventByPeriod,
+  monthKeyFromDate,
+  normalizeCustomColumns,
+  parseDateKey,
+  setCustomColumnPosition,
+  sortBoardEventsByField,
+  toDateKey
+} from './event-board-utils.js';
+import {
+  calculateEventItemSnapshot,
+  CostingError,
+  costingUnitLabel,
+  pricingDisplay,
+  resolveInventoryPricing
+} from './event-costing.js';
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getFirestore(app);
@@ -84,6 +108,10 @@ let pendingOrganizationBranding = { logo: '', banner: '' };
 let currentEventTags = [];
 let currentEventMembers = [];
 let currentEventAttachments = [];
+let eventBoardViewMode = localStorage.getItem('eventBoardViewModeV2') || 'custom';
+let eventBoardDragState = null;
+let pendingEventBoardColumnId = null;
+let eventAgendaResizeState = null;
 let landingGlowCursor = null;
 let isLoadingLandingGlowCursor = false;
 let isShowingApp = false; // guard para evitar execuções paralelas de showApp()
@@ -2745,6 +2773,7 @@ Nome do Evento: ${ev.name}
 Data: ${ev.date || 'Não informada'}
 Local: ${ev.location || 'Não informado'}
 Responsável: ${ev.responsible || 'Não informado'}
+Barista(s): ${ev.baristas || 'Não informado'}
 Status: ${statusLabel(ev.status)}
 Custo Total Consumido: ${formatCurrency(totalCost)}
 Taxa de Retorno de Itens: ${returnRate}%
@@ -2782,7 +2811,7 @@ Forneça:
       <div>
         <div class="dash-ai-expl-title">Resumo: ${esc(ev.name)}</div>
         <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
-          ${formatDate(ev.date)}${ev.location ? ` · ${esc(ev.location)}` : ''} · Responsável: <strong>${esc(ev.responsible || 'Equipe')}</strong>
+          ${formatDate(ev.date)}${ev.location ? ` · ${esc(ev.location)}` : ''} · Responsável: <strong>${esc(ev.responsible || 'Equipe')}</strong>${ev.baristas ? ` · Barista(s): <strong>${esc(ev.baristas)}</strong>` : ''}
         </div>
       </div>
       <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
@@ -2858,7 +2887,8 @@ function renderResumoEvents() {
     filtered = filtered.filter(e =>
       (e.name || '').toLowerCase().includes(resumoEventsSearchQuery) ||
       (e.location || '').toLowerCase().includes(resumoEventsSearchQuery) ||
-      (e.responsible || '').toLowerCase().includes(resumoEventsSearchQuery)
+      (e.responsible || '').toLowerCase().includes(resumoEventsSearchQuery) ||
+      (e.baristas || '').toLowerCase().includes(resumoEventsSearchQuery)
     );
   }
 
@@ -2893,6 +2923,7 @@ function renderResumoEvents() {
           <span><strong>${itemsCount}</strong> itens</span>
           ${totalCost > 0 ? `<span>Consumo: <strong>${formatCurrency(totalCost)}</strong></span>` : ''}
           ${ev.responsible ? `<span>Resp: <strong>${esc(ev.responsible)}</strong></span>` : ''}
+          ${ev.baristas ? `<span>Barista(s): <strong>${esc(ev.baristas)}</strong></span>` : ''}
         </div>
 
         <div class="resumo-ev-actions">
@@ -3459,6 +3490,14 @@ function getEventResponsibleOptions(eventId) {
     });
   }
 
+  (event?.baristas || '').split(',').map(name => name.trim()).filter(Boolean).forEach(name => {
+    options.set(`event-barista:${name}`, {
+      id: `event-barista:${name}`,
+      name,
+      source: 'Barista do evento'
+    });
+  });
+
   (event?.members || []).forEach(member => {
     if (!member?.name) return;
     options.set(member.id || `event-member:${member.name}`, {
@@ -3901,6 +3940,8 @@ function editItem(id) {
   document.getElementById('item-quantity').value   = item.quantity;
   document.getElementById('item-min-stock').value  = item.minStock;
   document.getElementById('item-last-price').value = item.lastBasePrice ?? item.lastPrice ?? '';
+  document.getElementById('item-purchase-qty').value = item.purchaseQty ?? (item.lastPrice != null ? 1 : '');
+  document.getElementById('item-purchase-unit').value = item.purchaseUnit ?? item.unit ?? '';
   document.getElementById('item-ipi').value        = item.fiscal?.ipi ?? 0;
   document.getElementById('item-icms').value       = item.fiscal?.icms ?? 0;
   document.getElementById('item-iss').value        = item.fiscal?.iss ?? 0;
@@ -3921,6 +3962,14 @@ async function saveItem(e) {
   const minStock = parseFloat(document.getElementById('item-min-stock').value);
   const lastPriceVal = document.getElementById('item-last-price').value;
   const basePrice = lastPriceVal ? parseFloat(lastPriceVal) : null;
+  const purchaseQtyVal = document.getElementById('item-purchase-qty').value;
+  const purchaseQty = purchaseQtyVal ? parseFloat(purchaseQtyVal) : null;
+  const purchaseUnit = document.getElementById('item-purchase-unit').value || unit;
+  if (basePrice != null && !(purchaseQty > 0)) {
+    toast('Informe o fator de correção do preço de compra.', 'warning');
+    document.getElementById('item-purchase-qty').focus();
+    return;
+  }
   const fiscal = {
     ipi: readNumber('item-ipi'),
     icms: readNumber('item-icms'),
@@ -3947,6 +3996,10 @@ async function saveItem(e) {
         notes,
         fiscal,
         lastBasePrice: basePrice,
+        purchasePrice: basePrice,
+        purchaseQty,
+        purchaseUnit,
+        unitPrice: basePrice != null && purchaseQty > 0 ? basePrice / purchaseQty : lastPrice,
         updatedAt: serverTimestamp()
       };
 
@@ -3976,7 +4029,10 @@ async function saveItem(e) {
         ? [{ price: lastPrice, basePrice, fiscal, total: fiscalCost.total, date: new Date().toISOString().split('T')[0] }]
         : [];
       await addDoc(orgCol('items'), {
-        name, category, unit, quantity, minStock, lastPrice, lastBasePrice: basePrice, fiscal, notes, priceHistory,
+        name, category, unit, quantity, minStock, lastPrice, lastBasePrice: basePrice,
+        purchasePrice: basePrice, purchaseQty, purchaseUnit,
+        unitPrice: basePrice != null && purchaseQty > 0 ? basePrice / purchaseQty : lastPrice,
+        fiscal, notes, priceHistory,
         createdAt: serverTimestamp()
       });
       toast('Item adicionado com sucesso!', 'success');
@@ -4251,9 +4307,7 @@ function formatFiscalSummary(fiscal = {}) {
 
 function updateEventItemCalc(row) {
   if (!row) return;
-  const priceInput  = row.querySelector('[name="event-item-purchase-price"]');
-  const packQtyInput= row.querySelector('[name="event-item-purchase-qty"]');
-  const packUnitSel = row.querySelector('[name="event-item-purchase-unit"]');
+  const itemSelect  = row.querySelector('[name="event-item-select"]');
   const qtyInput    = row.querySelector('[name="event-item-qty"]');
   const qtyUnitSel  = row.querySelector('[name="event-item-qty-unit"]');
   const retInput    = row.querySelector('[name="event-item-returned"]');
@@ -4262,62 +4316,54 @@ function updateEventItemCalc(row) {
   const unitPriceEl = row.querySelector('.event-item-unit-price');
   const consumedEl  = row.querySelector('.event-item-consumed-info');
   const costEl      = row.querySelector('.event-item-cost-info');
+  const validationEl = row.querySelector('.event-item-validation');
+  const itemObj = items.find(item => item.id === itemSelect?.value);
+  const existingEvent = events.find(event => event.id === document.getElementById('event-id')?.value);
+  const preserveSnapshot = existingEvent?.status === 'closed' ? row.eventPricingSnapshot : null;
 
-  const purchasePrice = parseFloat(priceInput?.value) || 0;
-  const purchaseQty   = parseFloat(packQtyInput?.value) || 0;
-  const purchaseUnit  = packUnitSel?.value || 'un';
-
-  const qtyLevada     = parseFloat(qtyInput?.value) || 0;
-  const qtyLevadaUnit = qtyUnitSel?.value || purchaseUnit;
-
-  const qtyVoltou     = parseFloat(retInput?.value) || 0;
-  const qtyVoltouUnit = retUnitSel?.value || purchaseUnit;
-
-  let unitPrice = null;
-  if (purchasePrice > 0 && purchaseQty > 0) {
-    unitPrice = purchasePrice / purchaseQty;
-  }
-
-  if (unitPrice != null && unitPriceEl) {
-    let extraUnit = '';
-    if (purchaseUnit === 'g') {
-      extraUnit = ` (${formatCurrency(unitPrice * 1000)}/kg)`;
-    } else if (purchaseUnit === 'kg') {
-      extraUnit = ` (${formatCurrency(unitPrice / 1000)}/g)`;
-    } else if (purchaseUnit === 'ml') {
-      extraUnit = ` (${formatCurrency(unitPrice * 1000)}/L)`;
-    } else if (purchaseUnit === 'L') {
-      extraUnit = ` (${formatCurrency(unitPrice / 1000)}/ml)`;
-    }
-    unitPriceEl.textContent = `R$ Unit.: ${formatCurrency(unitPrice)}/${purchaseUnit}${extraUnit} (Fator: ${formatNum(purchaseQty)})`;
-  } else if (unitPriceEl) {
-    unitPriceEl.textContent = '';
-  }
-
-  if (qtyLevada > 0) {
-    const levadaInPack = convertUnits(qtyLevada, qtyLevadaUnit, purchaseUnit);
-    const voltouInPack = convertUnits(qtyVoltou, qtyVoltouUnit, purchaseUnit);
-    const consumedInPack = Math.max(0, levadaInPack - voltouInPack);
-
-    if (consumedEl) {
-      let consumedExtra = '';
-      if (purchaseUnit === 'g' && consumedInPack >= 1000) {
-        consumedExtra = ` (${formatNum(consumedInPack / 1000)} kg)`;
-      } else if (purchaseUnit === 'ml' && consumedInPack >= 1000) {
-        consumedExtra = ` (${formatNum(consumedInPack / 1000)} L)`;
-      }
-      consumedEl.textContent = `Consumo: ${formatNum(consumedInPack)} ${purchaseUnit}${consumedExtra}`;
-    }
-
-    if (unitPrice != null && costEl) {
-      const itemCost = consumedInPack * unitPrice;
-      costEl.textContent = `Custo Total: ${formatCurrency(itemCost)}`;
-    } else if (costEl) {
-      costEl.textContent = '';
-    }
-  } else {
+  row.calculatedEventItem = null;
+  retInput?.setCustomValidity('');
+  if (validationEl) validationEl.textContent = '';
+  if (!itemObj) {
+    if (unitPriceEl) unitPriceEl.textContent = '';
     if (consumedEl) consumedEl.textContent = '';
     if (costEl) costEl.textContent = '';
+    return;
+  }
+
+  try {
+    const pricing = preserveSnapshot?.unitPrice != null ? preserveSnapshot : resolveInventoryPricing(itemObj);
+    const display = pricingDisplay(pricing);
+    if (unitPriceEl) {
+      unitPriceEl.textContent = display
+        ? `Valor unitário: ${formatCurrency(display.value)}/${display.unit}`
+        : 'Valor unitário indisponível';
+    }
+
+    if (!qtyInput?.value) {
+      if (consumedEl) consumedEl.textContent = '';
+      if (costEl) costEl.textContent = '';
+      return;
+    }
+
+    const snapshot = calculateEventItemSnapshot({
+      inventoryItem: itemObj,
+      qtyRaw: qtyInput.value,
+      qtyUnit: qtyUnitSel?.value || itemObj.unit,
+      returnedRaw: retInput?.value || 0,
+      returnedUnit: retUnitSel?.value || qtyUnitSel?.value || itemObj.unit,
+      pricingSnapshot: preserveSnapshot
+    });
+    row.calculatedEventItem = snapshot;
+    if (consumedEl) consumedEl.textContent = `Consumo: ${formatNum(snapshot.consumed)} ${costingUnitLabel(itemObj.unit)}`;
+    if (costEl) costEl.textContent = `Custo calculado: ${formatCurrency(snapshot.totalCost)}`;
+  } catch (error) {
+    const message = error instanceof CostingError ? error.message : 'Não foi possível calcular este item.';
+    if (validationEl) validationEl.textContent = message;
+    if (consumedEl) consumedEl.textContent = '';
+    if (costEl) costEl.textContent = '';
+    if (unitPriceEl && ['MISSING_PRICE', 'MISSING_FACTOR'].includes(error?.code)) unitPriceEl.textContent = 'Valor unitário indisponível';
+    retInput?.setCustomValidity(message);
   }
 }
 
@@ -4327,29 +4373,12 @@ function onEventItemProductChange(selectEl) {
 
   const itemObj = items.find(i => i.id === selectEl.value);
   if (!itemObj) return;
-
-  const defaultData = lookupSpreadsheetData(itemObj.name);
-  const baseUnit = itemObj.unit || defaultData?.baseUnit || 'un';
-
-  const priceInput  = row.querySelector('[name="event-item-purchase-price"]');
-  const packQtyInput= row.querySelector('[name="event-item-purchase-qty"]');
-  const packUnitSel = row.querySelector('[name="event-item-purchase-unit"]');
+  row.eventPricingSnapshot = null;
+  const baseUnit = costingUnitLabel(itemObj.unit || 'un');
   const qtyUnitSel  = row.querySelector('[name="event-item-qty-unit"]');
   const retUnitSel  = row.querySelector('[name="event-item-returned-unit"]');
-
-  if (defaultData) {
-    if (priceInput) priceInput.value = defaultData.purchasePrice;
-    if (packQtyInput) packQtyInput.value = defaultData.purchaseQty;
-    if (packUnitSel) packUnitSel.value = defaultData.purchaseUnit;
-    if (qtyUnitSel) qtyUnitSel.value = (defaultData.purchaseUnit === 'g' || baseUnit === 'g') ? 'kg' : (defaultData.purchaseUnit || baseUnit);
-    if (retUnitSel) retUnitSel.value = (baseUnit === 'kg' || baseUnit === 'g') ? 'g' : (defaultData.purchaseUnit || baseUnit);
-  } else {
-    if (priceInput && itemObj.lastPrice) priceInput.value = itemObj.lastPrice;
-    if (packQtyInput && !packQtyInput.value) packQtyInput.value = 1;
-    if (packUnitSel) packUnitSel.value = baseUnit;
-    if (qtyUnitSel) qtyUnitSel.value = baseUnit;
-    if (retUnitSel) retUnitSel.value = baseUnit;
-  }
+  if (qtyUnitSel) qtyUnitSel.value = baseUnit === 'g' ? 'kg' : baseUnit;
+  if (retUnitSel) retUnitSel.value = (baseUnit === 'kg' || baseUnit === 'g') ? 'g' : baseUnit;
 
   updateEventItemCalc(row);
 }
@@ -4363,13 +4392,7 @@ function addEventItemRow(item = null) {
   ).join('');
 
   const selectedItem = item ? items.find(i => i.id === item.itemId) : null;
-  const itemName = selectedItem?.name || item?.itemName || '';
-  const defaultData = lookupSpreadsheetData(itemName);
-
-  const baseUnit = selectedItem?.unit || defaultData?.baseUnit || 'un';
-  const purchasePriceVal = item?.purchasePrice ?? (defaultData?.purchasePrice ?? (selectedItem?.lastPrice || ''));
-  const purchaseQtyVal   = item?.purchaseQty ?? (defaultData?.purchaseQty ?? 1);
-  const purchaseUnitVal  = item?.purchaseUnit ?? (defaultData?.purchaseUnit ?? baseUnit);
+  const baseUnit = costingUnitLabel(selectedItem?.unit || item?.purchaseUnit || 'un');
 
   const qtyVal     = item?.qtyRaw ?? (item ? item.quantity : '');
   const qtyUnitVal = item?.qtyUnit ?? (baseUnit === 'g' ? 'kg' : baseUnit);
@@ -4382,6 +4405,7 @@ function addEventItemRow(item = null) {
 
   const row = document.createElement('div');
   row.className = 'event-item-row';
+  row.eventPricingSnapshot = item?.unitPrice != null ? { ...item } : null;
   row.innerHTML = `
     <div class="event-item-row-main">
       <div class="form-group event-item-product">
@@ -4390,21 +4414,6 @@ function addEventItemRow(item = null) {
           <option value="">Selecione...</option>
           ${itemOptions}
         </select>
-      </div>
-
-      <div class="form-group event-item-price">
-        <label>Preço Compra (R$)</label>
-        <input type="number" name="event-item-purchase-price" min="0" step="0.01" placeholder="Ex: 83,00" value="${purchasePriceVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
-      </div>
-
-      <div class="form-group event-item-pack">
-        <label title="Fator de Correção: R$ Unitário = Preço de Compra / Fator de Correção">Fator de Correção</label>
-        <div class="input-with-unit">
-          <input type="number" name="event-item-purchase-qty" min="0.001" step="any" placeholder="Ex: 6290" value="${purchaseQtyVal}" oninput="updateEventItemCalc(this.closest('.event-item-row'))" />
-          <select name="event-item-purchase-unit" onchange="updateEventItemCalc(this.closest('.event-item-row'))">
-            ${genUnitSelect(purchaseUnitVal)}
-          </select>
-        </div>
       </div>
 
       <div class="form-group event-item-qty-group">
@@ -4435,6 +4444,7 @@ function addEventItemRow(item = null) {
       <span class="event-item-unit-price"></span>
       <span class="event-item-consumed-info"></span>
       <span class="event-item-cost-info"></span>
+      <span class="event-item-validation" role="alert"></span>
     </div>
   `;
   container.appendChild(row);
@@ -4712,7 +4722,7 @@ function renderEventAttachmentsGrid() {
 }
 
 // ── Event Modal Management ─────────────────────────────────
-function openEventModal(id) {
+function openEventModal(id, boardColumnId = null) {
   const isAdm = localStorage.getItem('userRole') === 'admin';
   if (!isAdm && !hasPermission('events_manage')) {
     toast('Você não tem permissão para criar eventos.', 'warning');
@@ -4723,6 +4733,9 @@ function openEventModal(id) {
   document.getElementById('event-modal-title').textContent = 'Novo Evento';
   document.getElementById('event-items-list').innerHTML = '';
   document.getElementById('event-date').value = new Date().toISOString().split('T')[0];
+
+  const activeAgendaIds = new Set(activeCustomColumns(getCustomEventColumns()).map(column => column.id));
+  pendingEventBoardColumnId = boardColumnId && activeAgendaIds.has(boardColumnId) ? boardColumnId : null;
 
   currentEventTags = [];
   currentEventMembers = [];
@@ -4746,10 +4759,12 @@ function editEvent(id) {
   }
   const ev = events.find(e => e.id === id);
   if (!ev) return;
+  pendingEventBoardColumnId = null;
   document.getElementById('event-id').value = id;
   document.getElementById('event-name').value = ev.name;
   document.getElementById('event-date').value = ev.date;
   document.getElementById('event-responsible').value = ev.responsible || '';
+  document.getElementById('event-baristas').value = ev.baristas || '';
   document.getElementById('event-location').value = ev.location || '';
   document.getElementById('event-station').value = ev.station || '';
   document.getElementById('event-notes').value = ev.notes || '';
@@ -4770,6 +4785,60 @@ function editEvent(id) {
   openModal('event-modal');
 }
 
+function eventItemRowsPayload(rows) {
+  return Array.from(rows).map(row => ({
+    itemId: row.querySelector('[name="event-item-select"]')?.value || '',
+    qtyRaw: row.querySelector('[name="event-item-qty"]')?.value || '',
+    qtyUnit: row.querySelector('[name="event-item-qty-unit"]')?.value || '',
+    returnedRaw: row.querySelector('[name="event-item-returned"]')?.value || 0,
+    returnedUnit: row.querySelector('[name="event-item-returned-unit"]')?.value || ''
+  })).filter(row => row.itemId || row.qtyRaw !== '');
+}
+
+async function calculateEventItemsLocally(rows, eventId = '') {
+  const existingEvent = eventId ? events.find(event => event.id === eventId) : null;
+  const existingByItem = new Map((existingEvent?.items || []).map(item => [item.itemId, item]));
+  const inventoryById = new Map();
+
+  await Promise.all([...new Set(rows.map(row => row.itemId).filter(Boolean))].map(async itemId => {
+    const snapshot = await getDoc(orgDoc('items', itemId));
+    if (snapshot.exists()) inventoryById.set(itemId, { id: snapshot.id, ...snapshot.data() });
+  }));
+
+  return rows.map(row => calculateEventItemSnapshot({
+    inventoryItem: inventoryById.get(row.itemId),
+    qtyRaw: row.qtyRaw,
+    qtyUnit: row.qtyUnit,
+    returnedRaw: row.returnedRaw,
+    returnedUnit: row.returnedUnit,
+    pricingSnapshot: existingEvent?.status === 'closed' ? existingByItem.get(row.itemId) : null
+  }));
+}
+
+async function requestAuthoritativeEventItems(rows, eventId = '') {
+  if (!rows.length) return [];
+  const isLocalPreview = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  if (isLocalPreview) return calculateEventItemsLocally(rows, eventId);
+  if (!auth.currentUser) throw new Error('Sua sessão expirou. Entre novamente para salvar o evento.');
+
+  const response = await fetch('/api/event-costing', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${await auth.currentUser.getIdToken()}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      organizationId: localStorage.getItem('currentOrgId'),
+      eventId: eventId || null,
+      items: rows
+    })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result?.error?.message || 'Não foi possível validar os valores com o estoque.');
+  return result.items || [];
+}
+
 async function saveEvent(e) {
   e.preventDefault();
   const isAdm = localStorage.getItem('userRole') === 'admin';
@@ -4781,57 +4850,12 @@ async function saveEvent(e) {
   const name = document.getElementById('event-name').value.trim();
   const date = document.getElementById('event-date').value;
   const responsible = document.getElementById('event-responsible').value.trim();
+  const baristas = document.getElementById('event-baristas')?.value.trim() || '';
   const location = document.getElementById('event-location').value.trim();
   const station = document.getElementById('event-station').value.trim();
   const notes = document.getElementById('event-notes').value.trim();
 
   const rows = document.querySelectorAll('#event-items-list .event-item-row');
-  const eventItems = [];
-  for (const row of rows) {
-    const itemId        = row.querySelector('[name="event-item-select"]').value;
-    const purchasePrice = parseFloat(row.querySelector('[name="event-item-purchase-price"]')?.value) || 0;
-    const purchaseQty   = parseFloat(row.querySelector('[name="event-item-purchase-qty"]')?.value) || 0;
-    const purchaseUnit  = row.querySelector('[name="event-item-purchase-unit"]')?.value || 'un';
-
-    const qtyRaw        = parseFloat(row.querySelector('[name="event-item-qty"]').value) || 0;
-    const qtyUnit       = row.querySelector('[name="event-item-qty-unit"]')?.value || purchaseUnit;
-
-    const retRaw        = parseFloat(row.querySelector('[name="event-item-returned"]').value) || 0;
-    const retUnit       = row.querySelector('[name="event-item-returned-unit"]')?.value || purchaseUnit;
-
-    if (itemId && qtyRaw > 0) {
-      const itemObj = items.find(i => i.id === itemId);
-      const baseUnit = itemObj?.unit || purchaseUnit;
-      const unitPrice = (purchasePrice > 0 && purchaseQty > 0) ? (purchasePrice / purchaseQty) : null;
-
-      const qtyBase = convertUnits(qtyRaw, qtyUnit, baseUnit);
-      const retBase = convertUnits(retRaw, retUnit, baseUnit);
-      const consumedBase = Math.max(0, qtyBase - retBase);
-
-      const levadaInPack = convertUnits(qtyRaw, qtyUnit, purchaseUnit);
-      const voltouInPack = convertUnits(retRaw, retUnit, purchaseUnit);
-      const consumedInPack = Math.max(0, levadaInPack - voltouInPack);
-      const totalCost = unitPrice ? (consumedInPack * unitPrice) : null;
-
-      eventItems.push({
-        itemId,
-        itemName: itemObj?.name || '',
-        category: itemObj?.category || '',
-        purchasePrice: purchasePrice || null,
-        purchaseQty: purchaseQty || null,
-        purchaseUnit: purchaseUnit,
-        unitPrice: unitPrice,
-        quantity: qtyBase,
-        qtyRaw: qtyRaw,
-        qtyUnit: qtyUnit,
-        returned: retBase,
-        returnedRaw: retRaw,
-        returnedUnit: retUnit,
-        consumed: consumedBase,
-        totalCost: totalCost
-      });
-    }
-  }
 
   const token = id ? (events.find(ev=>ev.id===id)?.token || genToken()) : genToken();
   const coverAtt = currentEventAttachments.find(a => a.isCover);
@@ -4841,10 +4865,13 @@ async function saveEvent(e) {
     return organizationMembers.find(orgMember => orgMember.id === member.id)?.userId || '';
   }).filter(Boolean))];
 
-  const data = {
+  try {
+    const eventItems = await requestAuthoritativeEventItems(eventItemRowsPayload(rows), id);
+    const data = {
     name,
     date,
     responsible,
+    baristas,
     location,
     station,
     notes,
@@ -4858,9 +4885,8 @@ async function saveEvent(e) {
     publicAccess: true,
     status: id ? (events.find(ev=>ev.id===id)?.status || 'open') : 'open',
     updatedAt: serverTimestamp()
-  };
+    };
 
-  try {
     let savedEventId = id;
 
     if (id) {
@@ -4870,10 +4896,15 @@ async function saveEvent(e) {
         addAuditLog('evento_update', 'Evento', `Atualizou o evento "${name}" (${date})`, 'evento');
       }
     } else {
+      const targetAgenda = pendingEventBoardColumnId || activeCustomColumns(getCustomEventColumns())[0]?.id || '';
+      if (targetAgenda) {
+        data.boardColumn = targetAgenda;
+        data.boardOrder = events.filter(event => eventColumnId(event, 'custom') === targetAgenda).length;
+      }
       data.createdAt = serverTimestamp();
       const docRef = await addDoc(orgCol('events'), data);
       savedEventId = docRef.id;
-      toast('Evento criado no estilo Trello!', 'success');
+      toast('Evento criado com sucesso!', 'success');
       if (typeof addAuditLog === 'function') {
         addAuditLog('evento_create', 'Evento', `Cadastrou o evento "${name}" para a data ${formatDate(date)}`, 'evento');
       }
@@ -4884,6 +4915,7 @@ async function saveEvent(e) {
     await loadAssets();
     await syncOrganizationAccessScopes();
     closeModal('event-modal');
+    pendingEventBoardColumnId = null;
     if (currentPage === 'events') renderEvents();
     if (currentPage === 'dashboard') renderDashboard();
     if (currentPage === 'patrimonio') renderPatrimonio();
@@ -5158,7 +5190,7 @@ function getNextExcelValue(row, cellIndex) {
 
 function extractExcelMeta(rawRows) {
   const meta = {
-    name: '', client: '', responsible: '', date: '', time: '',
+    name: '', client: '', responsible: '', baristas: '', date: '', time: '',
     doses: '', menu: '', location: '', address: '', guests: '', phone: '', notes: ''
   };
 
@@ -5171,7 +5203,8 @@ function extractExcelMeta(rawRows) {
       if (!next) continue;
 
       if (cell.includes('nome do evento') || cell === 'nome evento') meta.name = meta.name || next;
-      else if (cell.includes('barista') || cell.includes('responsavel')) meta.responsible = meta.responsible || next;
+      else if (cell.includes('barista')) meta.baristas = meta.baristas || next;
+      else if (cell.includes('responsavel')) meta.responsible = meta.responsible || next;
       else if (cell.includes('cliente')) meta.client = meta.client || next;
       else if (cell === 'data' || cell.startsWith('data do') || cell.startsWith('data ')) meta.date = meta.date || parseExcelDateValue(next);
       else if (cell.includes('doses')) meta.doses = meta.doses || next;
@@ -5363,15 +5396,19 @@ function addExcelParsedInsumo(item) {
   const alreadyAdded = excelParsedInsumos.some(row => normalizeExcelText(row.name) === normalizeExcelText(item.name));
   if (alreadyAdded) return;
 
-  const catLookup = typeof lookupSpreadsheetData === 'function' ? lookupSpreadsheetData(item.name) : null;
   const existingItem = (typeof items !== 'undefined' && Array.isArray(items))
     ? items.find(i => normalizeExcelText(i.name) === normalizeExcelText(item.name))
     : null;
+  let pricing = null;
+  let validationError = '';
+  try {
+    pricing = resolveInventoryPricing(existingItem);
+  } catch (error) {
+    validationError = error.message;
+  }
 
-  const unit = catLookup ? catLookup.purchaseUnit : (existingItem?.unit || 'un');
-  const price = catLookup ? catLookup.purchasePrice : (existingItem?.lastPrice || 0);
-  const factor = catLookup ? (catLookup.purchaseQty || 1) : 1;
-  const unitCost = catLookup ? catLookup.unitPrice : (factor > 0 ? (price / factor) : price);
+  const unit = costingUnitLabel(existingItem?.unit || 'un');
+  const unitCost = pricing?.unitPrice || 0;
 
   let returned = item.returned || 0;
   // Se a quantidade levada for alta (> 50, ex: 1890g de café) e o retorno for decimal pequeno (< 10, ex: 0.89kg),
@@ -5385,12 +5422,14 @@ function addExcelParsedInsumo(item) {
     selected: item.selected !== false,
     name: item.name,
     category: 'Insumos',
+    itemId: existingItem?.id || '',
     unit,
-    price,
-    factor,
+    price: pricing?.purchasePrice || null,
+    factor: pricing?.purchaseQty || null,
     unitCost,
+    validationError,
     qty: item.qty,
-    returned: item.returned || 0,
+    returned,
     consumed,
     totalCost: consumed * unitCost
   };
@@ -5546,6 +5585,8 @@ function processExcelFile(file) {
 
       const respInput = document.getElementById('import-event-responsible');
       if (respInput) respInput.value = meta.responsible || (auth?.currentUser?.email?.split('@')[0] || 'Responsável');
+      const baristasInput = document.getElementById('import-event-baristas');
+      if (baristasInput) baristasInput.value = meta.baristas || '';
 
       const locInput = document.getElementById('import-event-location');
       if (locInput) locInput.value = meta.location ? (meta.location + (meta.address ? ` - ${meta.address}` : '')) : '';
@@ -5596,7 +5637,7 @@ function renderExcelPreviewTable() {
   // Render Insumos
   if (tbodyInsumos) {
     tbodyInsumos.innerHTML = excelParsedInsumos.map((item, idx) => {
-      const itemCost = item.selected ? ((item.qty - (item.returned || 0)) * item.unitCost) : 0;
+      const itemCost = item.selected && !item.validationError ? ((item.qty - (item.returned || 0)) * item.unitCost) : 0;
       grandTotal += Math.max(0, itemCost);
 
       return `
@@ -5611,13 +5652,12 @@ function renderExcelPreviewTable() {
             <span class="badge badge-insumo" style="font-size:0.75rem;">${esc(item.unit)}</span>
           </td>
           <td>
-            ${formatCurrency(item.price)}
-          </td>
-          <td>
-            <span style="font-weight:700; color:var(--brown-mid);">${formatNum(item.factor)}</span>
+            ${item.validationError
+              ? `<span style="color:var(--alert-red); font-size:0.78rem;">${esc(item.validationError)}</span>`
+              : `<span style="font-weight:700;">Estoque</span>`}
           </td>
           <td style="color:var(--text-muted); font-size:0.85rem;">
-            ${formatCurrency(item.unitCost)}/${esc(item.unit)}
+            ${item.validationError ? '—' : `${formatCurrency(item.unitCost)}/${esc(item.unit)}`}
           </td>
           <td>
             <input type="number" min="0" step="any" value="${item.qty}"
@@ -5630,7 +5670,7 @@ function renderExcelPreviewTable() {
               oninput="updateExcelPreviewReturned(${idx}, this.value)" />
           </td>
           <td style="text-align:right; font-weight:700; color:var(--brown-dark);">
-            ${formatCurrency(Math.max(0, itemCost))}
+            ${item.validationError ? '—' : formatCurrency(Math.max(0, itemCost))}
           </td>
         </tr>
       `;
@@ -5727,32 +5767,14 @@ async function confirmImportExcel() {
   const syncInventory = document.getElementById('excel-sync-inventory')?.checked ?? true;
 
   try {
-    // 1. Sincronizar Insumos no Catálogo com categoria 'Insumos'
-    if (syncInventory) {
-      for (const row of selectedInsumos) {
-        const cleanName = row.name.toLowerCase().trim();
-        let existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
-        if (!existing) {
-          const newItemData = {
-            name: row.name,
-            category: 'Insumos',
-            unit: row.unit || 'un',
-            quantity: 0,
-            minStock: 5,
-            lastPrice: row.price || 0,
-            notes: `Cadastrado via importação de Excel (Fator: ${row.factor})`,
-            createdAt: serverTimestamp()
-          };
-          const docRef = await addDoc(orgCol('items'), newItemData);
-          const createdItem = { id: docRef.id, ...newItemData };
-          items.push(createdItem);
-          row.itemId = docRef.id;
-        } else {
-          row.itemId = existing.id;
-        }
-      }
+    // A planilha identifica produtos pelo nome, mas os valores sempre vêm do estoque.
+    for (const row of selectedInsumos) {
+      const existing = items.find(i => normalizeExcelText(i.name) === normalizeExcelText(row.name));
+      row.itemId = existing?.id || '';
+    }
 
-      // 2. Sincronizar Equipamentos no Catálogo com categoria 'Equipamentos'
+    if (syncInventory) {
+      // Equipamentos continuam podendo ser sincronizados com o catálogo patrimonial.
       for (const row of selectedEquip) {
         const cleanName = row.name.toLowerCase().trim();
         let existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
@@ -5776,16 +5798,16 @@ async function confirmImportExcel() {
         }
       }
     } else {
-      for (const row of selectedInsumos) {
-        const cleanName = row.name.toLowerCase().trim();
-        const existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
-        row.itemId = existing ? existing.id : '';
-      }
       for (const row of selectedEquip) {
         const cleanName = row.name.toLowerCase().trim();
         const existing = items.find(i => i.name.toLowerCase().trim() === cleanName);
         row.itemId = existing ? existing.id : '';
       }
+    }
+
+    const missingProducts = selectedInsumos.filter(row => !row.itemId).map(row => row.name);
+    if (missingProducts.length) {
+      throw new Error(`Produtos não encontrados no estoque: ${missingProducts.join(', ')}.`);
     }
 
     // 3. Se o modal aberto for o de edição de evento, adiciona as linhas no formulário
@@ -5794,9 +5816,6 @@ async function confirmImportExcel() {
         addEventItemRow({
           itemId: row.itemId,
           itemName: row.name,
-          purchasePrice: row.price,
-          purchaseQty: row.factor,
-          purchaseUnit: row.unit,
           qtyRaw: row.qty,
           qtyUnit: row.unit,
           returnedRaw: row.returned || '',
@@ -5812,38 +5831,20 @@ async function confirmImportExcel() {
     const eventName = (document.getElementById('import-event-name')?.value || 'Evento Importado').trim();
     const eventDate = document.getElementById('import-event-date')?.value || new Date().toISOString().split('T')[0];
     const eventResp = (document.getElementById('import-event-responsible')?.value || 'Responsável').trim();
+    const eventBaristas = (document.getElementById('import-event-baristas')?.value || '').trim();
     const eventLoc  = (document.getElementById('import-event-location')?.value || '').trim();
     const eventStn  = (document.getElementById('import-event-station')?.value || '').trim();
     const eventGuests = (document.getElementById('import-event-guests')?.value || '').trim();
     const eventNotes = (document.getElementById('import-event-notes')?.value || '').trim();
 
-    let totalEventCost = 0;
-    const eventItems = selectedInsumos.map(row => {
-      const uPrice = row.unitCost || (row.factor > 0 ? (row.price / row.factor) : row.price);
-      const levada = row.qty || 0;
-      const voltou = row.returned || 0;
-      const consumido = Math.max(0, levada - voltou);
-      const itemCost = consumido * uPrice;
-      totalEventCost += itemCost;
-
-      return {
-        itemId: row.itemId || '',
-        itemName: row.name,
-        category: 'Insumos',
-        purchasePrice: row.price,
-        purchaseQty: row.factor,
-        purchaseUnit: row.unit,
-        unitPrice: uPrice,
-        quantity: levada,
-        qtyRaw: levada,
-        qtyUnit: row.unit,
-        returned: voltou,
-        returnedRaw: voltou,
-        returnedUnit: row.unit,
-        consumed: consumido,
-        totalCost: itemCost
-      };
-    });
+    const eventItems = await requestAuthoritativeEventItems(selectedInsumos.map(row => ({
+      itemId: row.itemId,
+      qtyRaw: row.qty,
+      qtyUnit: row.unit,
+      returnedRaw: row.returned || 0,
+      returnedUnit: row.unit
+    })));
+    const totalEventCost = eventItems.reduce((sum, item) => sum + item.totalCost, 0);
 
     const eventEquipment = selectedEquip.map(row => ({
       itemId: row.itemId || '',
@@ -5858,6 +5859,7 @@ async function confirmImportExcel() {
       name: eventName,
       date: eventDate,
       responsible: eventResp,
+      baristas: eventBaristas,
       location: eventLoc,
       station: eventStn,
       guests: eventGuests,
@@ -6443,7 +6445,7 @@ function exportEventsExcel() {
 
     // 1. Resumo de Eventos
     const eventsData = [
-      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Local / Endereço', 'Estação / Ponto', 'Responsável', 'Convidados', 'Qtd. Insumos', 'Custo Total Consumido (R$)', 'Observações']
+      ['ID Evento', 'Nome do Evento', 'Data', 'Status', 'Local / Endereço', 'Estação / Ponto', 'Responsável', 'Barista(s)', 'Convidados', 'Qtd. Insumos', 'Custo Total Consumido (R$)', 'Observações']
     ];
     events.forEach(ev => {
       const totalCost = (ev.items || []).reduce((acc, it) => acc + (parseFloat(it.totalCost) || 0), 0);
@@ -6455,6 +6457,7 @@ function exportEventsExcel() {
         ev.location || '',
         ev.station || '',
         ev.responsible || '',
+        ev.baristas || '',
         ev.guests || '',
         (ev.items || []).length,
         totalCost ? Number(totalCost.toFixed(2)) : 0,
@@ -6526,11 +6529,12 @@ function exportSingleEventExcel(eventId) {
       ['Evento:', ev.name || '—'],
       ['Data:', formatDate(ev.date) || '—'],
       ['Responsável:', ev.responsible || '—'],
+      ['Barista(s):', ev.baristas || '—'],
       ['Local:', ev.location || '—'],
       ['Estação:', ev.station || '—'],
       ['Convidados:', ev.guests || '—'],
       ['Observações:', ev.notes || '—'],
-      [], [], [], [] // Padding to row 12
+      [], [], [] // Padding to row 12
     ];
 
     // 2. Table Headers (Row 13)
@@ -7411,6 +7415,10 @@ async function renderDashEventReport(eventId) {
           <span class="stat-value">${esc(ev.responsible || '—')}</span>
         </div>
         <div class="stat-card-sm">
+          <span class="stat-label">Barista(s)</span>
+          <span class="stat-value">${esc(ev.baristas || '—')}</span>
+        </div>
+        <div class="stat-card-sm">
           <span class="stat-label">Custo Total</span>
           <span class="stat-value" style="color:var(--brown-dark); font-weight:700;">${formatCurrency(totalCost)}</span>
         </div>
@@ -7452,11 +7460,857 @@ function exportCurrentEventReportExcel() {
   exportSingleEventExcel(eventId);
 }
 
+function setEventBoardView(mode) {
+  eventBoardViewMode = ['custom', 'period', 'month', 'grid'].includes(mode) ? mode : 'custom';
+  localStorage.setItem('eventBoardViewModeV2', eventBoardViewMode);
+  renderEvents();
+}
+window.setEventBoardView = setEventBoardView;
+
+function syncEventViewToggle() {
+  document.querySelectorAll('[data-event-view]').forEach(btn => {
+    const active = btn.dataset.eventView === eventBoardViewMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+}
+
+function getCustomEventColumns() {
+  return normalizeCustomColumns(currentOrganizationProfile.eventBoardColumns);
+}
+
+function eventColumnId(ev, mode) {
+  if (mode === 'custom') return customColumnIdForEvent(ev, getCustomEventColumns());
+  return mode === 'month' ? monthKeyFromDate(ev.date) : groupEventByPeriod(ev);
+}
+
+function eventOriginLabel(ev) {
+  if (ev.origin) return ev.origin;
+  if ((ev.tags || []).some(t => String(t.name || '').toLowerCase() === 'excel')) return 'Excel';
+  return '';
+}
+
+function eventBoardColumns(filteredEvents, mode) {
+  if (mode === 'custom') return activeCustomColumns(getCustomEventColumns());
+  if (mode === 'month') return getMonthColumns(filteredEvents);
+  return PERIOD_COLUMNS;
+}
+
+function createEventBoardColumnId() {
+  if (globalThis.crypto?.randomUUID) return `column_${globalThis.crypto.randomUUID().replaceAll('-', '')}`;
+  return `column_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+async function saveCustomEventColumns(columns, successMessage = '') {
+  if (!isOrganizationAdmin()) {
+    toast('Somente administradores podem configurar as agendas do quadro.', 'warning');
+    return false;
+  }
+
+  const previous = getCustomEventColumns();
+  const next = normalizeCustomColumns(columns);
+  currentOrganizationProfile = { ...currentOrganizationProfile, eventBoardColumns: next };
+  renderEvents();
+
+  try {
+    const orgId = localStorage.getItem('currentOrgId');
+    if (!orgId) throw new Error('Organização não selecionada.');
+    await updateDoc(doc(db, 'organizations', orgId), {
+      eventBoardColumns: next,
+      updatedAt: serverTimestamp()
+    });
+    if (successMessage) toast(successMessage, 'success');
+    return true;
+  } catch (err) {
+    currentOrganizationProfile = { ...currentOrganizationProfile, eventBoardColumns: previous };
+    renderEvents();
+    toast('Não foi possível salvar as agendas do quadro.', 'error');
+    console.error('[estoque-me] erro ao salvar agendas do quadro:', err);
+    return false;
+  }
+}
+
+function showBoardTextInput(title, label, initialValue = '') {
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'event-date-picker-overlay';
+    overlay.innerHTML = `
+      <form class="event-date-picker" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <h3>${esc(title)}</h3>
+        <label class="event-board-dialog-label">${esc(label)}</label>
+        <input type="text" value="${esc(initialValue)}" maxlength="80" required />
+        <div class="event-date-picker-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-input-cancel>Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector('input');
+    const close = value => {
+      overlay.remove();
+      resolve(value);
+    };
+    overlay.querySelector('[data-input-cancel]').addEventListener('click', () => close(null));
+    overlay.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (value) close(value);
+    });
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) close(null);
+    });
+    input.focus();
+    input.select();
+  });
+}
+
+async function addEventBoardColumn() {
+  const title = await showBoardTextInput('Nova agenda', 'Nome da agenda');
+  if (!title) return;
+  const columns = getCustomEventColumns();
+  columns.push({
+    id: createEventBoardColumnId(),
+    title,
+    color: CUSTOM_COLUMN_COLORS[columns.length % CUSTOM_COLUMN_COLORS.length],
+    width: CUSTOM_AGENDA_SIZE.defaultWidth,
+    height: CUSTOM_AGENDA_SIZE.defaultHeight,
+    archived: false,
+    order: columns.length
+  });
+  await saveCustomEventColumns(columns, 'Agenda adicionada ao quadro.');
+}
+window.addEventBoardColumn = addEventBoardColumn;
+
+function openEventModalForAgenda(columnId) {
+  openEventModal(undefined, columnId);
+}
+window.openEventModalForAgenda = openEventModalForAgenda;
+
+function toggleEventColumnMenu(event, columnId) {
+  event.preventDefault();
+  event.stopPropagation();
+  const menu = document.querySelector(`[data-event-column-menu="${columnId}"]`);
+  if (!menu) return;
+  document.querySelectorAll('.event-board-column-menu.is-open').forEach(item => {
+    if (item !== menu) item.classList.remove('is-open');
+  });
+  menu.classList.toggle('is-open');
+}
+window.toggleEventColumnMenu = toggleEventColumnMenu;
+
+document.addEventListener('click', event => {
+  if (event.target.closest('.event-board-column-menu-wrap')) return;
+  document.querySelectorAll('.event-board-column-menu.is-open').forEach(menu => menu.classList.remove('is-open'));
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  document.querySelectorAll('.event-board-column-menu.is-open').forEach(menu => menu.classList.remove('is-open'));
+});
+
+async function renameEventBoardColumn(columnId) {
+  const columns = getCustomEventColumns();
+  const column = columns.find(item => item.id === columnId);
+  if (!column) return;
+  const title = await showBoardTextInput('Renomear agenda', 'Nome da agenda', column.title);
+  if (!title || title === column.title) return;
+  column.title = title;
+  await saveCustomEventColumns(columns, 'Nome da agenda atualizado.');
+}
+window.renameEventBoardColumn = renameEventBoardColumn;
+
+async function setEventBoardColumnColor(columnId, color) {
+  if (!CUSTOM_COLUMN_COLORS.includes(color)) return;
+  const columns = getCustomEventColumns();
+  const column = columns.find(item => item.id === columnId);
+  if (!column || column.color === color) return;
+  column.color = color;
+  await saveCustomEventColumns(columns);
+}
+window.setEventBoardColumnColor = setEventBoardColumnColor;
+
+function reorderActiveEventAgendas(columns, columnId, targetIndex) {
+  const normalized = normalizeCustomColumns(columns);
+  const active = normalized.filter(column => !column.archived);
+  const archived = normalized.filter(column => column.archived);
+  const reordered = setCustomColumnPosition(active, columnId, targetIndex);
+  return [...reordered, ...archived].map((column, order) => ({ ...column, order }));
+}
+
+function showBoardPositionPicker(columnId) {
+  const active = activeCustomColumns(getCustomEventColumns());
+  const currentIndex = active.findIndex(column => column.id === columnId);
+  if (currentIndex < 0) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'event-date-picker-overlay';
+    overlay.innerHTML = `
+      <form class="event-date-picker" role="dialog" aria-modal="true" aria-label="Mover agenda">
+        <h3>Mover agenda</h3>
+        <label class="event-board-dialog-label" for="agenda-position-select">Nova posição</label>
+        <select id="agenda-position-select" class="event-board-dialog-select">
+          ${active.map((column, index) => `<option value="${index}" ${index === currentIndex ? 'selected' : ''}>${index + 1} - ${esc(column.title)}</option>`).join('')}
+        </select>
+        <div class="event-date-picker-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-position-cancel>Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Mover</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(overlay);
+    const close = value => {
+      overlay.remove();
+      resolve(value);
+    };
+    overlay.querySelector('[data-position-cancel]').addEventListener('click', () => close(null));
+    overlay.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      close(Number(overlay.querySelector('select').value));
+    });
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) close(null);
+    });
+    overlay.querySelector('select').focus();
+  });
+}
+
+async function moveEventBoardColumnToPosition(columnId, targetIndex = null) {
+  const active = activeCustomColumns(getCustomEventColumns());
+  const currentIndex = active.findIndex(column => column.id === columnId);
+  if (currentIndex < 0) return;
+  const hasExplicitTarget = targetIndex !== null && targetIndex !== undefined && Number.isFinite(Number(targetIndex));
+  const chosenIndex = hasExplicitTarget
+    ? Math.max(0, Math.min(Number(targetIndex), active.length - 1))
+    : await showBoardPositionPicker(columnId);
+  if (chosenIndex === null || chosenIndex === currentIndex) return;
+  await saveCustomEventColumns(
+    reorderActiveEventAgendas(getCustomEventColumns(), columnId, chosenIndex),
+    'Agenda movida.'
+  );
+}
+window.moveEventBoardColumnToPosition = moveEventBoardColumnToPosition;
+
+async function duplicateEventBoardColumn(columnId) {
+  const columns = getCustomEventColumns();
+  const source = columns.find(column => column.id === columnId);
+  if (!source) return;
+  const sourceIndex = columns.findIndex(column => column.id === columnId);
+  const duplicate = {
+    ...source,
+    id: createEventBoardColumnId(),
+    title: `${source.title} (cópia)`.slice(0, 80),
+    archived: false,
+    order: sourceIndex + 1
+  };
+  columns.splice(sourceIndex + 1, 0, duplicate);
+  await saveCustomEventColumns(
+    columns.map((column, order) => ({ ...column, order })),
+    'Agenda duplicada sem duplicar os eventos.'
+  );
+}
+window.duplicateEventBoardColumn = duplicateEventBoardColumn;
+
+async function archiveEventBoardColumn(columnId) {
+  const columns = getCustomEventColumns();
+  const active = columns.filter(column => !column.archived);
+  if (active.length === 1) {
+    toast('O quadro precisa ter pelo menos uma agenda ativa.', 'warning');
+    return;
+  }
+  const column = columns.find(item => item.id === columnId);
+  if (!column || !confirm(`Arquivar a agenda "${column.title}"? Os eventos continuarão salvos.`)) return;
+  column.archived = true;
+  await saveCustomEventColumns(columns, 'Agenda arquivada.');
+}
+window.archiveEventBoardColumn = archiveEventBoardColumn;
+
+async function restoreEventBoardColumn(columnId) {
+  const columns = getCustomEventColumns();
+  const column = columns.find(item => item.id === columnId);
+  if (!column) return;
+  column.archived = false;
+  await saveCustomEventColumns(columns, 'Agenda restaurada.');
+}
+window.restoreEventBoardColumn = restoreEventBoardColumn;
+
+function showArchivedEventAgendas() {
+  const archived = getCustomEventColumns().filter(column => column.archived);
+  if (!archived.length) {
+    toast('Não há agendas arquivadas.', 'info');
+    return;
+  }
+  const overlay = document.createElement('div');
+  overlay.className = 'event-date-picker-overlay';
+  overlay.innerHTML = `
+    <div class="event-date-picker event-board-archive-dialog" role="dialog" aria-modal="true" aria-label="Agendas arquivadas">
+      <h3>Agendas arquivadas</h3>
+      <div class="event-board-archive-list">
+        ${archived.map(column => `
+          <div class="event-board-archive-item">
+            <span style="--agenda-color:${column.color}">${esc(column.title)}</span>
+            <button type="button" class="btn btn-outline btn-xs" data-restore-agenda="${column.id}">Restaurar</button>
+          </div>
+        `).join('')}
+      </div>
+      <div class="event-date-picker-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-archive-close>Fechar</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-archive-close]').addEventListener('click', close);
+  overlay.addEventListener('click', event => {
+    if (event.target === overlay) close();
+  });
+  overlay.querySelectorAll('[data-restore-agenda]').forEach(button => {
+    button.addEventListener('click', async () => {
+      close();
+      await restoreEventBoardColumn(button.dataset.restoreAgenda);
+    });
+  });
+}
+window.showArchivedEventAgendas = showArchivedEventAgendas;
+
+async function deleteEventBoardColumn(columnId) {
+  const columns = getCustomEventColumns();
+  const column = columns.find(item => item.id === columnId);
+  if (!column) return;
+  if (!column.archived && columns.filter(item => !item.archived).length === 1) {
+    toast('O quadro precisa ter pelo menos uma agenda ativa.', 'warning');
+    return;
+  }
+  const hasEvents = events.some(event => eventColumnId(event, 'custom') === columnId);
+  if (hasEvents) {
+    toast('Mova os eventos desta agenda antes de excluí-la.', 'warning');
+    return;
+  }
+  if (!column || !confirm(`Excluir a agenda "${column.title}"?`)) return;
+  await saveCustomEventColumns(columns.filter(item => item.id !== columnId), 'Agenda excluída.');
+}
+window.deleteEventBoardColumn = deleteEventBoardColumn;
+
+function eventsForColumn(filteredEvents, mode, columnId) {
+  return filteredEvents
+    .filter(ev => eventColumnId(ev, mode) === columnId)
+    .sort((a, b) => sortBoardEventsByField(a, b, eventBoardOrderField(mode)));
+}
+
+function eventBoardOrderField(mode) {
+  if (mode === 'period') return 'periodBoardOrder';
+  if (mode === 'month') return 'monthBoardOrder';
+  return 'boardOrder';
+}
+
+function renderEventBoardCard(ev, canManageEvents, mode, columnId) {
+  const linkIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>`;
+  const pinIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+  const origin = eventOriginLabel(ev);
+  const tagsHtml = (ev.tags || []).length
+    ? `<div class="trello-tags-container">${ev.tags.map(t => `<span class="trello-tag" style="background:${t.color || '#3b82f6'};">${esc(t.name)}</span>`).join('')}</div>`
+    : '';
+  const draggableAttrs = canManageEvents && !(mode === 'period' && ev.status === 'closed')
+    ? `draggable="true" aria-grabbed="false" data-draggable-event="true"`
+    : '';
+  const staticClass = mode === 'period' && ev.status === 'closed' ? 'is-static' : '';
+
+  return `
+    <article class="event-board-card ${ev.status === 'returned_pending' ? 'event-pending-card' : ''} ${staticClass}"
+      data-event-id="${ev.id}"
+      data-column-id="${esc(columnId)}"
+      tabindex="0"
+      role="listitem"
+      aria-label="${esc(ev.name || 'Evento')}"
+      onkeydown="handleEventBoardCardKeydown(event, '${ev.id}', '${esc(columnId)}')"
+      ${draggableAttrs}>
+      <div class="event-board-card-top">
+        <div style="min-width:0;">
+          <h3 class="event-board-card-title">${esc(ev.name || 'Evento sem nome')}</h3>
+          <div class="event-board-card-date">${formatDate(ev.date)}</div>
+        </div>
+        <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
+      </div>
+
+      ${tagsHtml}
+
+      <div class="event-board-meta">
+        ${ev.location ? `<span title="${esc(ev.location)}">${pinIconSvg}${esc(ev.location.split(',')[0])}</span>` : ''}
+        ${origin ? `<span>${esc(origin)}</span>` : ''}
+        ${ev.responsible ? `<span>Resp: ${esc(ev.responsible)}</span>` : ''}
+        ${ev.baristas ? `<span>Barista(s): ${esc(ev.baristas)}</span>` : ''}
+        <span>${(ev.items || []).length} itens</span>
+      </div>
+
+      <div class="event-board-actions">
+        <button type="button" class="btn btn-outline btn-xs" onclick="viewEventDetail('${ev.id}')">Ver detalhes</button>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="generateEventLink('${ev.id}')" title="Abrir/copiar link">${linkIconSvg}<span>Link</span></button>
+        ${canManageEvents ? `<button type="button" class="btn btn-ghost btn-xs" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
+        ${canManageEvents ? `<button type="button" class="btn btn-ghost btn-xs danger" style="color:var(--alert-red)" onclick="deleteEvent('${ev.id}')">Excluir</button>` : ''}
+      </div>
+    </article>
+  `;
+}
+
+function renderEventBoardColumnMenu(column, canManageEvents, canConfigureAgenda) {
+  const moreIcon = `<svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
+  return `
+    <div class="event-board-column-menu-wrap">
+      <button type="button" class="event-board-column-menu-btn" aria-label="Opções da agenda ${esc(column.title)}" title="Opções da agenda" onclick="toggleEventColumnMenu(event, '${column.id}')">${moreIcon}</button>
+      <div class="event-board-column-menu" data-event-column-menu="${column.id}">
+        ${canManageEvents ? `<button type="button" class="event-board-menu-action" onclick="openEventModalForAgenda('${column.id}')">Adicionar evento</button>` : ''}
+        ${canConfigureAgenda ? `
+          <button type="button" class="event-board-menu-action" onclick="renameEventBoardColumn('${column.id}')">Renomear agenda</button>
+          <button type="button" class="event-board-menu-action" onclick="duplicateEventBoardColumn('${column.id}')">Duplicar agenda</button>
+          <button type="button" class="event-board-menu-action" onclick="moveEventBoardColumnToPosition('${column.id}')">Mover agenda</button>
+          <div class="event-board-menu-label">Alterar cor</div>
+          <div class="event-board-color-grid">
+            ${CUSTOM_COLUMN_COLORS.map(color => `
+              <button type="button" class="event-board-color-swatch ${column.color === color ? 'is-selected' : ''}"
+                style="--swatch:${color}" aria-label="Usar cor ${color}" title="${color}"
+                onclick="setEventBoardColumnColor('${column.id}', '${color}')"></button>
+            `).join('')}
+          </div>
+          <div class="event-board-menu-divider"></div>
+          <button type="button" class="event-board-menu-action" onclick="archiveEventBoardColumn('${column.id}')">Arquivar agenda</button>
+          <button type="button" class="event-board-menu-action danger" onclick="deleteEventBoardColumn('${column.id}')">Excluir agenda</button>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function agendaGridStyle(column) {
+  const width = clampAgendaDimension(column.width, CUSTOM_AGENDA_SIZE.minWidth, CUSTOM_AGENDA_SIZE.maxWidth, CUSTOM_AGENDA_SIZE.defaultWidth);
+  const height = clampAgendaDimension(column.height, CUSTOM_AGENDA_SIZE.minHeight, CUSTOM_AGENDA_SIZE.maxHeight, CUSTOM_AGENDA_SIZE.defaultHeight);
+  const widthSpan = Math.max(8, Math.min(18, Math.round((width + 8) / 40)));
+  const heightSpan = Math.max(13, Math.min(33, Math.round((height + 8) / 28)));
+  return `--event-column-color:${column.color};--agenda-width-span:${widthSpan};--agenda-height-span:${heightSpan};--agenda-width:${width}px;--agenda-height:${height}px`;
+}
+
+function renderEventBoard(filteredEvents, canManageEvents) {
+  const container = document.getElementById('events-list');
+  if (!container) return;
+
+  const mode = ['custom', 'month', 'period'].includes(eventBoardViewMode) ? eventBoardViewMode : 'custom';
+  const columns = eventBoardColumns(events, mode);
+  const canConfigureColumns = mode === 'custom' && isOrganizationAdmin();
+  const archivedCount = mode === 'custom' ? getCustomEventColumns().filter(column => column.archived).length : 0;
+  container.className = 'events-board-wrap';
+  container.innerHTML = `
+    <div class="events-board" data-board-mode="${mode}">
+      ${columns.map((col, columnIndex) => {
+        const colEvents = eventsForColumn(filteredEvents, mode, col.id);
+        return `
+          <section class="event-board-column ${mode === 'custom' && Number(col.width) >= 540 ? 'is-wide' : ''}" data-board-column="${esc(col.id)}" role="list" aria-label="${esc(col.title)}"
+            ${mode === 'custom' ? `data-agenda-width="${col.width}" data-agenda-height="${col.height}" style="${agendaGridStyle(col)}"` : ''}>
+            <header class="event-board-column-header" ${mode === 'custom' && canConfigureColumns ? 'draggable="true" data-agenda-drag-handle="true" title="Arraste para mover a agenda"' : ''}>
+              <div class="event-board-column-title">
+                <h3>${esc(col.title)}</h3>
+                <span class="event-board-column-count">${colEvents.length}</span>
+              </div>
+              ${mode === 'custom' && (canManageEvents || canConfigureColumns) ? renderEventBoardColumnMenu(col, canManageEvents, canConfigureColumns) : ''}
+            </header>
+            <div class="event-board-column-body">
+              ${colEvents.length
+                ? colEvents.map(ev => renderEventBoardCard(ev, canManageEvents, mode, col.id)).join('')
+                : `<div class="event-board-empty">Nenhum evento nesta ${mode === 'custom' ? 'agenda' : 'coluna'}</div>`}
+            </div>
+            ${mode === 'custom' && canManageEvents ? `<button type="button" class="event-board-add-event" onclick="openEventModalForAgenda('${col.id}')"><span aria-hidden="true">+</span> Adicionar evento</button>` : ''}
+            ${mode === 'custom' && canConfigureColumns ? `<button type="button" class="event-board-resize-handle" data-agenda-resize="${col.id}" aria-label="Redimensionar agenda ${esc(col.title)}" title="Redimensionar agenda"></button>` : ''}
+          </section>
+        `;
+      }).join('')}
+      ${canConfigureColumns ? `
+        <button type="button" class="event-board-add-column" onclick="addEventBoardColumn()">
+          <span aria-hidden="true">+</span> Adicionar agenda
+        </button>
+        ${archivedCount ? `<button type="button" class="event-board-archived-button" onclick="showArchivedEventAgendas()">Agendas arquivadas <span>${archivedCount}</span></button>` : ''}
+      ` : ''}
+    </div>
+  `;
+  initEventBoardInteractions();
+  initEventAgendaDrag();
+  initEventAgendaResize();
+  updateBatchActionBar();
+}
+
+function eventBoardCleanupDragUi() {
+  document.querySelectorAll('.event-board-column.drag-over').forEach(el => el.classList.remove('drag-over'));
+  document.querySelectorAll('.event-board-card.is-dragging').forEach(el => {
+    el.classList.remove('is-dragging');
+    el.setAttribute('aria-grabbed', 'false');
+  });
+  document.body.classList.remove('event-board-dragging');
+}
+
+function getColumnElementFromPoint(x, y) {
+  return document.elementFromPoint(x, y)?.closest?.('[data-board-column]') || null;
+}
+
+function getInsertBeforeId(columnEl, clientY, draggedId) {
+  const cards = [...columnEl.querySelectorAll('.event-board-card[data-event-id]')]
+    .filter(card => card.dataset.eventId !== draggedId && !card.classList.contains('is-dragging'));
+  const after = cards.find(card => {
+    const rect = card.getBoundingClientRect();
+    return clientY < rect.top + rect.height / 2;
+  });
+  return after?.dataset.eventId || null;
+}
+
+function applyAgendaElementSize(element, width, height) {
+  const safeWidth = clampAgendaDimension(width, CUSTOM_AGENDA_SIZE.minWidth, CUSTOM_AGENDA_SIZE.maxWidth, CUSTOM_AGENDA_SIZE.defaultWidth);
+  const safeHeight = clampAgendaDimension(height, CUSTOM_AGENDA_SIZE.minHeight, CUSTOM_AGENDA_SIZE.maxHeight, CUSTOM_AGENDA_SIZE.defaultHeight);
+  const widthSpan = Math.max(8, Math.min(18, Math.round((safeWidth + 8) / 40)));
+  const heightSpan = Math.max(13, Math.min(33, Math.round((safeHeight + 8) / 28)));
+  element.dataset.agendaWidth = String(safeWidth);
+  element.dataset.agendaHeight = String(safeHeight);
+  element.style.setProperty('--agenda-width-span', widthSpan);
+  element.style.setProperty('--agenda-height-span', heightSpan);
+  element.style.setProperty('--agenda-width', `${safeWidth}px`);
+  element.style.setProperty('--agenda-height', `${safeHeight}px`);
+  element.classList.toggle('is-wide', safeWidth >= 540);
+}
+
+function initEventAgendaResize() {
+  if (eventBoardViewMode !== 'custom' || window.matchMedia('(max-width: 768px)').matches) return;
+  document.querySelectorAll('[data-agenda-resize]').forEach(handle => {
+    handle.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const agenda = handle.closest('.event-board-column');
+      if (!agenda) return;
+      eventAgendaResizeState = {
+        id: handle.dataset.agendaResize,
+        element: agenda,
+        startX: event.clientX,
+        startY: event.clientY,
+        width: Number(agenda.dataset.agendaWidth) || CUSTOM_AGENDA_SIZE.defaultWidth,
+        height: Number(agenda.dataset.agendaHeight) || CUSTOM_AGENDA_SIZE.defaultHeight,
+        pointerId: event.pointerId
+      };
+      agenda.classList.add('is-resizing');
+      handle.setPointerCapture?.(event.pointerId);
+    });
+
+    handle.addEventListener('pointermove', event => {
+      const state = eventAgendaResizeState;
+      if (!state || state.id !== handle.dataset.agendaResize) return;
+      applyAgendaElementSize(
+        state.element,
+        state.width + event.clientX - state.startX,
+        state.height + event.clientY - state.startY
+      );
+    });
+
+    const finishResize = async event => {
+      const state = eventAgendaResizeState;
+      if (!state || state.id !== handle.dataset.agendaResize) return;
+      eventAgendaResizeState = null;
+      state.element.classList.remove('is-resizing');
+      handle.releasePointerCapture?.(event.pointerId);
+      const columns = getCustomEventColumns();
+      const column = columns.find(item => item.id === state.id);
+      if (!column) return;
+      column.width = Number(state.element.dataset.agendaWidth);
+      column.height = Number(state.element.dataset.agendaHeight);
+      await saveCustomEventColumns(columns);
+    };
+    handle.addEventListener('pointerup', finishResize);
+    handle.addEventListener('pointercancel', finishResize);
+  });
+}
+
+function initEventAgendaDrag() {
+  if (eventBoardViewMode !== 'custom') return;
+  const board = document.querySelector('.events-board[data-board-mode="custom"]');
+  if (!board) return;
+  board.querySelectorAll('[data-agenda-drag-handle="true"]').forEach(header => {
+    header.addEventListener('dragstart', event => {
+      if (event.target.closest('.event-board-column-menu-wrap')) {
+        event.preventDefault();
+        return;
+      }
+      const agenda = header.closest('.event-board-column');
+      if (!agenda) return;
+      eventBoardDragState = { agendaId: agenda.dataset.boardColumn };
+      agenda.classList.add('is-agenda-dragging');
+      document.body.classList.add('event-agenda-dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-event-agenda', agenda.dataset.boardColumn);
+    });
+    header.addEventListener('dragend', () => {
+      document.querySelectorAll('.event-board-column.is-agenda-dragging, .event-board-column.agenda-drag-over').forEach(element => {
+        element.classList.remove('is-agenda-dragging', 'agenda-drag-over');
+      });
+      document.body.classList.remove('event-agenda-dragging');
+      eventBoardDragState = null;
+    });
+  });
+}
+
+function showBoardDatePicker(title, defaultDate, monthKey) {
+  return new Promise(resolve => {
+    const [year, month] = monthKey.split('-').map(Number);
+    const lastDay = new Date(year, month, 0).getDate();
+    const overlay = document.createElement('div');
+    overlay.className = 'event-date-picker-overlay';
+    overlay.innerHTML = `
+      <div class="event-date-picker" role="dialog" aria-modal="true" aria-label="Escolher data do evento">
+        <h3>${esc(title)}</h3>
+        <input type="date" value="${esc(defaultDate)}" min="${monthKey}-01" max="${monthKey}-${String(lastDay).padStart(2, '0')}" />
+        <div class="event-date-picker-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-date-cancel>Cancelar</button>
+          <button type="button" class="btn btn-primary btn-sm" data-date-confirm>Confirmar</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector('input');
+    const close = value => {
+      overlay.remove();
+      resolve(value);
+    };
+    overlay.querySelector('[data-date-cancel]').addEventListener('click', () => close(null));
+    overlay.querySelector('[data-date-confirm]').addEventListener('click', () => close(input.value));
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) close(null);
+    });
+    input.focus();
+  });
+}
+
+async function promptBoardMoveDate(ev, targetColumnId, mode) {
+  if (mode === 'custom') return ev.date || '';
+  if (mode === 'period' && targetColumnId === 'closed') {
+    toast('Para colocar um evento em Encerrados, use a ação de encerramento e baixa do estoque.', 'warning');
+    return null;
+  }
+  if (mode === 'month') {
+    if (targetColumnId === 'no_date') {
+      return confirm(`Remover a data do evento "${ev.name}"?`) ? '' : null;
+    }
+    const [year, month] = targetColumnId.split('-').map(Number);
+    const currentDate = parseDateKey(ev.date);
+    const defaultDay = currentDate && monthKeyFromDate(ev.date) === targetColumnId
+      ? currentDate.getDate()
+      : 1;
+    const defaultDate = `${year}-${String(month).padStart(2, '0')}-${String(defaultDay).padStart(2, '0')}`;
+    const chosen = await showBoardDatePicker(`Data em ${monthLabelForPrompt(targetColumnId)}`, defaultDate, targetColumnId);
+    if (chosen === null) return null;
+    const parsed = parseDateKey(chosen.trim());
+    if (!parsed || monthKeyFromDate(toDateKey(parsed)) !== targetColumnId) {
+      toast('Data inválida para o mês escolhido. Movimento cancelado.', 'warning');
+      return null;
+    }
+    return toDateKey(parsed);
+  }
+
+  if (targetColumnId === 'no_date') {
+    return confirm(`Remover a data do evento "${ev.name}"?`) ? '' : null;
+  }
+  return dateForPeriodColumn(targetColumnId, new Date());
+}
+
+function monthLabelForPrompt(monthKey) {
+  const columns = getMonthColumns([{ date: `${monthKey}-01` }]);
+  return columns[0]?.title || monthKey;
+}
+
+function reorderEventsOptimistically(eventId, targetColumnId, mode, nextDate, insertBeforeId = null, targetIndex = null) {
+  const moved = events.find(ev => ev.id === eventId);
+  if (!moved) return [];
+
+  moved.date = nextDate;
+  if (mode === 'custom') moved.boardColumn = targetColumnId;
+
+  const orderField = eventBoardOrderField(mode);
+  const colEvents = events
+    .filter(ev => ev.id !== eventId && eventColumnId(ev, mode) === targetColumnId)
+    .sort((a, b) => sortBoardEventsByField(a, b, orderField));
+
+  let insertIndex = colEvents.length;
+  if (insertBeforeId) {
+    const foundIndex = colEvents.findIndex(ev => ev.id === insertBeforeId);
+    if (foundIndex >= 0) insertIndex = foundIndex;
+  } else if (Number.isFinite(targetIndex)) {
+    insertIndex = Math.max(0, Math.min(targetIndex, colEvents.length));
+  }
+
+  colEvents.splice(insertIndex, 0, moved);
+  colEvents.forEach((ev, index) => { ev[orderField] = index; });
+  return colEvents;
+}
+
+async function moveEventOnBoard(eventId, targetColumnId, insertBeforeId = null, targetIndex = null) {
+  const isAdm = localStorage.getItem('userRole') === 'admin';
+  if (!isAdm && !hasPermission('events_manage')) {
+    toast('Você não tem permissão para mover eventos.', 'warning');
+    return;
+  }
+
+  const mode = ['custom', 'month', 'period'].includes(eventBoardViewMode) ? eventBoardViewMode : 'custom';
+  const ev = events.find(item => item.id === eventId);
+  if (!ev) return;
+
+  const sourceColumnId = eventColumnId(ev, mode);
+  const nextDate = sourceColumnId === targetColumnId
+    ? (ev.date || '')
+    : await promptBoardMoveDate(ev, targetColumnId, mode);
+  if (nextDate === null) {
+    eventBoardCleanupDragUi();
+    return;
+  }
+
+  const previousEvents = events.map(item => ({
+    ...item,
+    tags: Array.isArray(item.tags) ? [...item.tags] : item.tags,
+    members: Array.isArray(item.members) ? [...item.members] : item.members,
+    items: Array.isArray(item.items) ? [...item.items] : item.items
+  }));
+
+  const affectedEvents = reorderEventsOptimistically(eventId, targetColumnId, mode, nextDate, insertBeforeId, targetIndex);
+  renderEvents();
+
+  try {
+    const batch = writeBatch(db);
+    const orderField = eventBoardOrderField(mode);
+    affectedEvents.forEach(item => {
+      const update = {
+        date: item.date || '',
+        [orderField]: item[orderField],
+        updatedAt: serverTimestamp()
+      };
+      if (mode === 'custom') update.boardColumn = targetColumnId;
+      batch.update(orgDoc('events', item.id), update);
+    });
+    await batch.commit();
+    toast('Evento movido com sucesso.', 'success');
+  } catch (err) {
+    events = previousEvents;
+    renderEvents();
+    toast('Não foi possível salvar a nova posição. O evento voltou ao lugar anterior.', 'error');
+    console.error('[estoque-me] erro ao mover evento no quadro:', err);
+  } finally {
+    eventBoardCleanupDragUi();
+  }
+}
+
+function initEventBoardInteractions() {
+  if (eventBoardViewMode === 'grid') return;
+  const board = document.querySelector('.events-board');
+  if (!board) return;
+
+  board.querySelectorAll('.event-board-card[draggable="true"]').forEach(card => {
+    card.addEventListener('dragstart', event => {
+      eventBoardDragState = { id: card.dataset.eventId };
+      card.classList.add('is-dragging');
+      card.setAttribute('aria-grabbed', 'true');
+      document.body.classList.add('event-board-dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', card.dataset.eventId);
+    });
+    card.addEventListener('dragend', eventBoardCleanupDragUi);
+
+    card.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'mouse') return;
+      if (event.target.closest('button,a,input,select,textarea')) return;
+      eventBoardDragState = {
+        id: card.dataset.eventId,
+        startX: event.clientX,
+        startY: event.clientY,
+        pointerId: event.pointerId,
+        touch: true
+      };
+      card.setPointerCapture?.(event.pointerId);
+    });
+    card.addEventListener('pointermove', event => {
+      if (!eventBoardDragState?.touch || eventBoardDragState.id !== card.dataset.eventId) return;
+      const moved = Math.abs(event.clientX - eventBoardDragState.startX) + Math.abs(event.clientY - eventBoardDragState.startY);
+      if (moved > 10) {
+        card.classList.add('is-dragging');
+        document.body.classList.add('event-board-dragging');
+        const col = getColumnElementFromPoint(event.clientX, event.clientY);
+        document.querySelectorAll('.event-board-column.drag-over').forEach(el => el.classList.remove('drag-over'));
+        col?.classList.add('drag-over');
+      }
+    });
+    card.addEventListener('pointerup', event => {
+      if (!eventBoardDragState?.touch || eventBoardDragState.id !== card.dataset.eventId) return;
+      const col = getColumnElementFromPoint(event.clientX, event.clientY);
+      const draggedId = eventBoardDragState.id;
+      eventBoardDragState = null;
+      if (!col) {
+        eventBoardCleanupDragUi();
+        return;
+      }
+      moveEventOnBoard(draggedId, col.dataset.boardColumn, getInsertBeforeId(col, event.clientY, draggedId));
+    });
+  });
+
+  board.querySelectorAll('.event-board-column').forEach(col => {
+    col.addEventListener('dragover', event => {
+      event.preventDefault();
+      const isAgendaDrag = Array.from(event.dataTransfer?.types || []).includes('application/x-event-agenda');
+      col.classList.toggle('agenda-drag-over', isAgendaDrag);
+      col.classList.toggle('drag-over', !isAgendaDrag);
+    });
+    col.addEventListener('dragleave', event => {
+      if (!col.contains(event.relatedTarget)) col.classList.remove('drag-over', 'agenda-drag-over');
+    });
+    col.addEventListener('drop', event => {
+      event.preventDefault();
+      const draggedAgendaId = event.dataTransfer.getData('application/x-event-agenda');
+      if (draggedAgendaId) {
+        const targetAgendaId = col.dataset.boardColumn;
+        const active = activeCustomColumns(getCustomEventColumns());
+        const targetIndex = active.findIndex(column => column.id === targetAgendaId);
+        col.classList.remove('agenda-drag-over');
+        if (targetIndex >= 0) moveEventBoardColumnToPosition(draggedAgendaId, targetIndex);
+        return;
+      }
+      const draggedId = event.dataTransfer.getData('text/plain') || eventBoardDragState?.id;
+      if (!draggedId) return;
+      moveEventOnBoard(draggedId, col.dataset.boardColumn, getInsertBeforeId(col, event.clientY, draggedId));
+    });
+  });
+}
+
+function handleEventBoardCardKeydown(event, eventId, columnId) {
+  if (!event.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const mode = ['custom', 'month', 'period'].includes(eventBoardViewMode) ? eventBoardViewMode : 'custom';
+  const currentEvent = events.find(item => item.id === eventId);
+  if (mode === 'period' && currentEvent?.status === 'closed') {
+    toast('Eventos encerrados são organizados automaticamente após a baixa.', 'warning');
+    return;
+  }
+  const columns = eventBoardColumns(events, mode);
+  const currentIndex = columns.findIndex(col => col.id === columnId);
+  if (currentIndex < 0) return;
+
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const nextIndex = currentIndex + (event.key === 'ArrowLeft' ? -1 : 1);
+    const target = columns[nextIndex];
+    if (target) moveEventOnBoard(eventId, target.id);
+    return;
+  }
+
+  const colEvents = eventsForColumn(events, mode, columnId);
+  const itemIndex = colEvents.findIndex(ev => ev.id === eventId);
+  if (itemIndex < 0) return;
+  const targetIndex = event.key === 'ArrowUp' ? itemIndex - 1 : itemIndex + 1;
+  if (targetIndex < 0 || targetIndex >= colEvents.length) return;
+  moveEventOnBoard(eventId, columnId, null, targetIndex);
+}
+window.handleEventBoardCardKeydown = handleEventBoardCardKeydown;
+
 function renderEvents() {
 
 
   const isAdm = localStorage.getItem('userRole') === 'admin';
   const canManageEvents = isAdm || hasPermission('events_manage');
+  syncEventViewToggle();
   const statusFilter = document.getElementById('event-status-filter')?.value || '';
   const searchFilter = (document.getElementById('event-search')?.value || '').toLowerCase().trim();
   const tagFilter = document.getElementById('event-tag-filter')?.value || '';
@@ -7488,8 +8342,9 @@ function renderEvents() {
       const matchName = (e.name || '').toLowerCase().includes(searchFilter);
       const matchLoc = (e.location || '').toLowerCase().includes(searchFilter);
       const matchResp = (e.responsible || '').toLowerCase().includes(searchFilter);
+      const matchBaristas = (e.baristas || '').toLowerCase().includes(searchFilter);
       const matchTags = (e.tags || []).some(t => t.name.toLowerCase().includes(searchFilter));
-      if (!matchName && !matchLoc && !matchResp && !matchTags) return false;
+      if (!matchName && !matchLoc && !matchResp && !matchBaristas && !matchTags) return false;
     }
     if (tagFilter) {
       const hasTag = (e.tags || []).some(t => t.name === tagFilter);
@@ -7504,6 +8359,13 @@ function renderEvents() {
 
   const container = document.getElementById('events-list');
   if (!container) return;
+
+  if (eventBoardViewMode !== 'grid') {
+    renderEventBoard(filtered, canManageEvents);
+    return;
+  }
+
+  container.className = 'events-grid';
 
   if (!filtered.length) {
     container.innerHTML = `
@@ -7572,6 +8434,7 @@ function renderEvents() {
 
           <div class="trello-card-chips">
             ${ev.location ? `<span class="trello-meta-chip" title="${esc(ev.location)}">${pinIconSvg} ${esc(ev.location.split(',')[0])}</span>` : ''}
+            ${ev.baristas ? `<span class="trello-meta-chip" title="${esc(ev.baristas)}">Barista(s): ${esc(ev.baristas.split(',')[0])}${ev.baristas.includes(',') ? ' +' : ''}</span>` : ''}
             ${attachCount > 0 ? `<span class="trello-meta-chip">${attachIconSvg} ${attachCount} anexo(s)</span>` : ''}
             <div style="margin-left:auto;">${membersAvatarsHtml}</div>
           </div>
@@ -7583,7 +8446,7 @@ function renderEvents() {
               ? (canManageEvents ? `<button class="btn btn-primary btn-sm" onclick="viewEventDetail('${ev.id}')">Conferir e Dar Baixa</button>` : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`)
               : `<button class="btn btn-outline btn-sm" onclick="viewEventDetail('${ev.id}')">Ver Detalhes</button>`}
             <button class="btn btn-ghost btn-sm" onclick="generateEventLink('${ev.id}')">${linkIconSvg}Link</button>
-            ${ev.status !== 'closed' && canManageEvents ? `<button class="btn btn-ghost btn-sm" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
+            ${canManageEvents ? `<button class="btn btn-ghost btn-sm" onclick="editEvent('${ev.id}')">Editar</button>` : ''}
             ${ev.status !== 'closed' && ev.status !== 'returned_pending' && canManageEvents ? `<button class="btn btn-primary btn-sm" onclick="closeEventItems('${ev.id}')">Encerrar</button>` : ''}
             ${canManageEvents ? `<button class="btn btn-ghost btn-sm danger" style="color:var(--alert-red)" onclick="deleteEvent('${ev.id}')">Excluir</button>` : ''}
           </div>
@@ -7869,49 +8732,47 @@ function updateDetailConsumed(idx) {
   const input = document.getElementById(`detail-ret-input-${idx}`);
   const unitSel = document.getElementById(`detail-ret-unit-${idx}`);
   if (!input) return;
-
-  const tookRaw = parseFloat(input.dataset.tookRaw) || 0;
-  const tookUnit = input.dataset.tookUnit || 'un';
-  const baseUnit = input.dataset.baseUnit || 'un';
-  const purchaseUnit = input.dataset.purchaseUnit || baseUnit;
-  const unitPrice = parseFloat(input.dataset.unitPrice) || 0;
-
-  const retRaw = parseFloat(input.value) || 0;
-  const retUnit = unitSel?.value || baseUnit;
-
-  // Convert to baseUnit for inventory stock deduction
-  const tookInBase = convertUnits(tookRaw, tookUnit, baseUnit);
-  const retInBase = convertUnits(retRaw, retUnit, baseUnit);
-  const consumedInBase = Math.max(0, tookInBase - retInBase);
-
-  // Convert to purchaseUnit for costing
-  const tookInPack = convertUnits(tookRaw, tookUnit, purchaseUnit);
-  const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
-  const consumedInPack = Math.max(0, tookInPack - retInPack);
-  const itemCost = unitPrice > 0 ? (consumedInPack * unitPrice) : 0;
-
-  // Update converted label
-  const convEl = document.getElementById(`detail-ret-converted-${idx}`);
-  if (convEl) {
-    if (retUnit !== baseUnit) {
-      convEl.textContent = `= ${formatNum(retInBase)} ${baseUnit}`;
-      convEl.style.display = 'inline';
-    } else {
-      convEl.style.display = 'none';
-    }
-  }
-
-  // Update consumed cell
+  const inventoryItem = items.find(item => item.id === input.dataset.itemId) || {
+    id: input.dataset.itemId,
+    name: input.dataset.itemName,
+    unit: input.dataset.baseUnit || 'un'
+  };
+  const validationEl = document.getElementById(`detail-validation-${idx}`);
   const consumedEl = document.getElementById(`detail-consumed-${idx}`);
-  if (consumedEl) {
-    consumedEl.textContent = `${formatNum(consumedInBase)} ${baseUnit}`;
-  }
-
-  // Update cost cell
   const costEl = document.getElementById(`detail-cost-${idx}`);
-  if (costEl) {
-    costEl.textContent = unitPrice > 0 ? formatCurrency(itemCost) : '—';
-    costEl.dataset.cost = itemCost;
+  input.setCustomValidity('');
+  if (validationEl) validationEl.textContent = '';
+
+  try {
+    const snapshot = calculateEventItemSnapshot({
+      inventoryItem,
+      qtyRaw: input.dataset.tookRaw,
+      qtyUnit: input.dataset.tookUnit,
+      returnedRaw: input.value || 0,
+      returnedUnit: unitSel?.value || input.dataset.baseUnit,
+      pricingSnapshot: input.dataset.unitPrice !== '' ? {
+        purchasePrice: input.dataset.purchasePrice,
+        purchaseQty: input.dataset.purchaseQty,
+        purchaseUnit: input.dataset.purchaseUnit,
+        unitPrice: input.dataset.unitPrice,
+        pricingSource: 'event-snapshot',
+        pricingCapturedAt: input.dataset.pricingCapturedAt
+      } : null
+    });
+    if (consumedEl) consumedEl.textContent = formatNum(snapshot.consumed);
+    if (costEl) {
+      costEl.textContent = formatCurrency(snapshot.totalCost);
+      costEl.dataset.cost = snapshot.totalCost;
+    }
+  } catch (error) {
+    const message = error instanceof CostingError ? error.message : 'Não foi possível recalcular este item.';
+    input.setCustomValidity(message);
+    if (validationEl) validationEl.textContent = message;
+    if (consumedEl) consumedEl.textContent = '—';
+    if (costEl) {
+      costEl.textContent = '—';
+      costEl.dataset.cost = '0';
+    }
   }
 
   // Update total footer
@@ -7959,7 +8820,7 @@ function viewEventDetail(id) {
   const unitOptions = ['g', 'kg', 'L', 'ml', 'un', 'cx', 'pct', 'fd', 'm'];
 
   const rowsHtml = usedItems.length ? usedItems.map((ei, idx) => {
-    const baseUnit = ei.item?.unit || ei.qtyUnit || 'un';
+    const baseUnit = costingUnitLabel(ei.item?.unit || ei.qtyUnit || ei.purchaseUnit || 'un');
     const purchaseUnit = ei.purchaseUnit || baseUnit;
     const unitPrice = ei.unitPrice != null ? ei.unitPrice : null;
 
@@ -7969,20 +8830,27 @@ function viewEventDetail(id) {
     const qtyTookRaw = ei.qtyRaw != null ? ei.qtyRaw : ei.quantity;
     const qtyTookUnit = ei.qtyUnit || baseUnit;
 
-    const tookInPack = convertUnits(qtyTookRaw, qtyTookUnit, purchaseUnit);
-    const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
-    const consumedInPack = Math.max(0, tookInPack - retInPack);
-
-    const tookInBase = convertUnits(qtyTookRaw, qtyTookUnit, baseUnit);
-    const retInBase = convertUnits(retRaw, retUnit, baseUnit);
-    const consumedInBase = Math.max(0, tookInBase - retInBase);
-
-    const itemCost = unitPrice != null ? (consumedInPack * unitPrice) : 0;
+    const inventoryItem = ei.item || { id: ei.itemId, name: ei.itemName, category: ei.category, unit: baseUnit };
+    let calculated = null;
+    let calculationError = '';
+    try {
+      calculated = calculateEventItemSnapshot({
+        inventoryItem,
+        qtyRaw: qtyTookRaw,
+        qtyUnit: qtyTookUnit,
+        returnedRaw: retRaw,
+        returnedUnit: retUnit,
+        pricingSnapshot: unitPrice != null ? ei : null
+      });
+    } catch (error) {
+      calculationError = error.message;
+    }
+    const consumedInBase = calculated?.consumed ?? ei.consumed ?? 0;
+    const itemCost = calculated?.totalCost ?? ei.totalCost ?? 0;
     totalEventCost += itemCost;
-
-    const unitPriceStr = unitPrice != null
-      ? `<span style="color:var(--brown-dark); font-weight:700;">${formatCurrency(unitPrice)}/${purchaseUnit}</span>` +
-        (purchaseUnit === 'g' ? `<br><small style="color:var(--text-muted)">(${formatCurrency(unitPrice*1000)}/kg)</small>` : '')
+    const displayedPricing = unitPrice != null ? pricingDisplay({ unitPrice, purchaseUnit }) : null;
+    const unitPriceStr = displayedPricing
+      ? `<span class="event-detail-money">${formatCurrency(displayedPricing.value)}/${displayedPricing.unit}</span>`
       : '—';
 
     const unitRetOptions = unitOptions.map(u =>
@@ -7997,18 +8865,19 @@ function viewEventDetail(id) {
           ${ei.hasReturned === true ? `<div style="margin-top:4px;"><span class="badge badge-ok" style="font-size:0.72rem; padding:2px 6px; border-radius:4px;"> Sobrou p/ retorno</span></div>` : (ei.hasReturned === false ? `<div style="margin-top:4px;"><span class="badge" style="font-size:0.72rem; padding:2px 6px; border-radius:4px; background:var(--border-light); color:var(--text-muted);">Acabou no evento</span></div>` : '')}
         </td>
         <td>
-          <strong>${formatNum(qtyTookRaw)} ${esc(qtyTookUnit)}</strong>
-          ${qtyTookUnit !== baseUnit ? `<br><small style="color:var(--text-muted)">(= ${formatNum(tookInBase)} ${baseUnit})</small>` : ''}
+          <strong>${formatNum(qtyTookRaw)}</strong>
         </td>
-        <td>${unitPriceStr}</td>
         <td>
           ${ev.status !== 'closed' && canManageEvents ? `
             <div style="display:flex; flex-direction:column; gap:3px;">
               <div style="display:flex; gap:4px; align-items:center;">
                 <input type="number" id="detail-ret-input-${idx}"
                   data-took-raw="${qtyTookRaw}" data-took-unit="${qtyTookUnit}"
+                  data-item-id="${esc(ei.itemId || '')}" data-item-name="${esc(ei.item?.name || ei.itemName || '')}"
                   data-base-unit="${baseUnit}" data-purchase-unit="${purchaseUnit}"
-                  data-unit-price="${unitPrice || 0}"
+                  data-unit-price="${unitPrice ?? ''}"
+                  data-purchase-price="${ei.purchasePrice || ''}" data-purchase-qty="${ei.purchaseQty || ''}"
+                  data-pricing-captured-at="${esc(ei.pricingCapturedAt || '')}"
                   value="${retRaw != null ? retRaw : (ei.hasReturned === false ? 0 : '')}" 
                   placeholder="${ei.hasReturned === true ? 'Pesar...' : '0'}"
                   step="any" min="0" 
@@ -8019,28 +8888,27 @@ function viewEventDetail(id) {
                   ${unitRetOptions}
                 </select>
               </div>
-              <small id="detail-ret-converted-${idx}" style="color:var(--text-muted); display:${retUnit !== baseUnit ? 'inline' : 'none'};">
-                ${retUnit !== baseUnit ? `= ${formatNum(retInBase)} ${baseUnit}` : ''}
-              </small>
+              <small id="detail-validation-${idx}" class="event-detail-validation">${esc(calculationError)}</small>
             </div>
           ` : `
             <strong>${formatNum(retRaw || 0)} ${esc(retUnit)}</strong>
-            ${retUnit !== baseUnit ? `<br><small style="color:var(--text-muted)">(= ${formatNum(retInBase)} ${baseUnit})</small>` : ''}
           `}
         </td>
         <td>
-          <strong id="detail-consumed-${idx}" style="color:var(--alert-red);">
-            ${formatNum(consumedInBase)} ${esc(baseUnit)}
+          <strong id="detail-consumed-${idx}" class="event-detail-consumed">
+            ${formatNum(consumedInBase)}
           </strong>
         </td>
+        <td><strong>${esc(baseUnit)}</strong></td>
+        <td>${unitPriceStr}</td>
         <td>
-          <strong id="detail-cost-${idx}" data-cost="${itemCost}" style="color:var(--brown-dark); font-size:0.95rem;">
+          <strong id="detail-cost-${idx}" data-cost="${itemCost}" class="event-detail-money">
             ${unitPrice != null ? formatCurrency(itemCost) : '—'}
           </strong>
         </td>
       </tr>
     `;
-  }).join('') : `<tr><td colspan="6" class="empty-cell">Nenhum item cadastrado neste evento</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty-cell">Nenhum item cadastrado neste evento</td></tr>`;
 
   // Tags HTML
   const tagsHtml = (ev.tags && ev.tags.length)
@@ -8106,7 +8974,7 @@ function viewEventDetail(id) {
     ${tagsHtml}
     ${membersHtml}
 
-    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:16px;">
+    <div class="event-detail-stats">
       <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
         <span class="stat-label">Data do Evento</span>
         <span style="font-weight:700">${formatDate(ev.date)}</span>
@@ -8116,13 +8984,17 @@ function viewEventDetail(id) {
         <span style="font-weight:700">${esc(ev.responsible||'—')}</span>
       </div>
       <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
+        <span class="stat-label">Barista(s)</span>
+        <span style="font-weight:700">${esc(ev.baristas||'—')}</span>
+      </div>
+      <div class="stat-card" style="flex-direction:column; gap:4px; padding:12px;">
         <span class="stat-label">Status</span>
         <span class="badge ${statusBadgeClass(ev.status)}">${statusLabel(ev.status)}</span>
       </div>
     </div>
 
     <!-- Local & Google Maps Embed -->
-    <div style="margin-bottom:16px; background:var(--cream); padding:14px; border-radius:var(--radius-md); border:1px solid var(--border-light);">
+    <div class="event-detail-location">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
         <div>
           <span class="trello-subheading" style="margin:0 0 2px 0;">${pinSvg} Localização do Evento</span>
@@ -8139,7 +9011,7 @@ function viewEventDetail(id) {
       </div>
 
       ${mapsEmbedUrl ? `
-        <div class="trello-map-container">
+        <div class="trello-map-container event-detail-map">
           <iframe class="trello-map-iframe" src="${mapsEmbedUrl}" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
         </div>
       ` : ''}
@@ -8165,16 +9037,17 @@ function viewEventDetail(id) {
       <span class="section-hint">Ajuste a quantidade que voltou para recalcular o consumo e custo total</span>
     </div>
 
-    <div class="table-wrap" style="margin-bottom:16px;">
+    <div class="table-wrap event-detail-table-wrap">
       <table class="data-table" id="event-detail-table">
         <thead>
           <tr>
             <th>Material / Produto</th>
             <th>Qtd. Levada</th>
-            <th>Valor Unitário</th>
             <th>Qtd. Voltou</th>
-            <th>Consumido (Baixa)</th>
-            <th>R$ Total (Custo)</th>
+            <th>Consumido</th>
+            <th>Unidade</th>
+            <th>Valor Unitário</th>
+            <th>Custo Total</th>
           </tr>
         </thead>
         <tbody>
@@ -8182,7 +9055,7 @@ function viewEventDetail(id) {
         </tbody>
         <tfoot>
           <tr style="background:var(--cream); font-weight:700;">
-            <td colspan="5" style="text-align:right; font-size:0.95rem; padding:12px 16px;">
+            <td colspan="6" style="text-align:right; font-size:0.95rem; padding:12px 16px;">
               Custo Total Consumido no Evento:
             </td>
             <td style="padding:12px 16px;">
@@ -8195,30 +9068,24 @@ function viewEventDetail(id) {
       </table>
     </div>
 
-    <div class="modal-actions" style="padding-top:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
-        ${ev.status !== 'closed' && canManageEvents ? `
-          <button class="btn btn-outline" onclick="closeModal('event-detail-modal'); editEvent('${ev.id}')">
-            Editar Evento
-          </button>
-        ` : ''}
-        <button class="btn btn-ghost" onclick="generateEventLink('${ev.id}')">
-          Copiar Link
-        </button>
-        <button class="btn btn-outline" onclick="exportSingleEventExcel('${ev.id}')" title="Baixar relatório deste evento em Excel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Exportar (.xlsx)
-        </button>
-      </div>
+  `;
 
-      ${ev.status !== 'closed' && canManageEvents ? `
-        <button class="btn btn-primary" onclick="closeEventItemsFromDetail('${ev.id}')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
-          Encerrar e dar baixa no estoque
-        </button>
-      ` : ''}
+  document.getElementById('event-detail-actions').innerHTML = `
+    <div class="event-detail-actions-group">
+      <button class="btn btn-ghost" onclick="closeModal('event-detail-modal')">Fechar</button>
+      ${canManageEvents ? `<button class="btn btn-outline" onclick="closeModal('event-detail-modal'); editEvent('${ev.id}')">Editar Evento</button>` : ''}
+      <button class="btn btn-ghost" onclick="generateEventLink('${ev.id}')">Copiar Link</button>
+      <button class="btn btn-outline" onclick="exportSingleEventExcel('${ev.id}')" title="Baixar relatório deste evento em Excel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Exportar (.xlsx)
+      </button>
     </div>
+    ${ev.status !== 'closed' && canManageEvents ? `
+      <button class="btn btn-primary" onclick="closeEventItemsFromDetail('${ev.id}')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>
+        Encerrar e dar baixa no estoque
+      </button>
+    ` : ''}
   `;
 
   openModal('event-detail-modal');
@@ -8764,33 +9631,20 @@ async function closeEventItemsFromDetail(id) {
       const input = document.getElementById(`detail-ret-input-${idx}`);
       const unitSel = document.getElementById(`detail-ret-unit-${idx}`);
       if (input) {
-        const baseUnit = ei.item?.unit || input.dataset.baseUnit || 'un';
-        const purchaseUnit = input.dataset.purchaseUnit || baseUnit;
-        const unitPrice = parseFloat(input.dataset.unitPrice) || (ei.unitPrice || 0);
-
-        const retRaw = parseFloat(input.value) || 0;
-        const retUnit = unitSel?.value || baseUnit;
-
-        const tookRaw = parseFloat(input.dataset.tookRaw) || ei.quantity;
-        const tookUnit = input.dataset.tookUnit || baseUnit;
-
-        const tookInBase = convertUnits(tookRaw, tookUnit, baseUnit);
-        const retInBase = convertUnits(retRaw, retUnit, baseUnit);
-        const consumedInBase = Math.max(0, tookInBase - retInBase);
-
-        const tookInPack = convertUnits(tookRaw, tookUnit, purchaseUnit);
-        const retInPack = convertUnits(retRaw, retUnit, purchaseUnit);
-        const consumedInPack = Math.max(0, tookInPack - retInPack);
-        const totalCost = unitPrice > 0 ? (consumedInPack * unitPrice) : null;
-
-        return {
-          ...ei,
-          returned: retInBase,
-          returnedRaw: retRaw,
-          returnedUnit: retUnit,
-          consumed: consumedInBase,
-          totalCost: totalCost
+        const inventoryItem = items.find(item => item.id === ei.itemId) || {
+          id: ei.itemId,
+          name: ei.itemName,
+          category: ei.category,
+          unit: input.dataset.baseUnit || ei.qtyUnit || 'un'
         };
+        return calculateEventItemSnapshot({
+          inventoryItem,
+          qtyRaw: input.dataset.tookRaw || ei.qtyRaw || ei.quantity,
+          qtyUnit: input.dataset.tookUnit || ei.qtyUnit || inventoryItem.unit,
+          returnedRaw: input.value || 0,
+          returnedUnit: unitSel?.value || input.dataset.baseUnit || inventoryItem.unit,
+          pricingSnapshot: ei.unitPrice != null ? ei : null
+        });
       }
       return ei;
     });
@@ -8846,9 +9700,25 @@ async function closeEventItems(id) {
   if (!confirm(`Encerrar o evento "${ev.name}" e dar baixa no estoque dos itens consumidos?`)) return;
 
   try {
+    const validatedItems = (ev.items || []).map(ei => {
+      const inventoryItem = items.find(item => item.id === ei.itemId) || {
+        id: ei.itemId,
+        name: ei.itemName,
+        category: ei.category,
+        unit: ei.qtyUnit || ei.purchaseUnit || 'un'
+      };
+      return calculateEventItemSnapshot({
+        inventoryItem,
+        qtyRaw: ei.qtyRaw ?? ei.quantity,
+        qtyUnit: ei.qtyUnit || inventoryItem.unit,
+        returnedRaw: ei.returnedRaw ?? ei.returned ?? 0,
+        returnedUnit: ei.returnedUnit || inventoryItem.unit,
+        pricingSnapshot: ei.unitPrice != null ? ei : null
+      });
+    });
     // For each event item, create a movement (out) for the consumed qty
-    for (const ei of (ev.items || [])) {
-      const consumed = ei.quantity - (ei.returned || 0);
+    for (const ei of validatedItems) {
+      const consumed = ei.consumed;
       if (consumed > 0) {
         const item = items.find(i => i.id === ei.itemId);
         const newQty = Math.max(0, (item?.quantity || 0) - consumed);
@@ -8870,7 +9740,12 @@ async function closeEventItems(id) {
       }
     }
     // Mark event as closed
-    await updateDoc(orgDoc('events', id), { status: 'closed', closedAt: serverTimestamp() });
+    await updateDoc(orgDoc('events', id), {
+      items: validatedItems,
+      status: 'closed',
+      closedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
 
     await loadAllData();
     closeModal('event-detail-modal');

@@ -5,13 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "npx serve . --cors -p 3000",
-    "start": "npx serve . --cors -p 3000"
+    "start": "npx serve . --cors -p 3000",
+    "test": "node tests/event-board-utils.test.js && node tests/event-costing.test.js && node tests/event-modal-layout.test.js",
+    "lint": "node --check app.js && node --check event-board-utils.js && node --check event-costing.js && node --check api/event-costing.js",
+    "build": "npm run lint"
   },
   "devDependencies": {
     "serve": "^14.2.0",
     "xlsx": "^0.18.5"
   },
   "dependencies": {
+    "firebase-admin": "^13.4.0",
     "ogl": "^1.0.11"
   }
 }

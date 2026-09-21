@@ -1597,6 +1597,12 @@
             </svg>
             <input type="text" id="event-search" placeholder="Buscar evento..." oninput="renderEvents()" />
           </div>
+          <div class="segmented-control event-view-toggle" role="radiogroup" aria-label="Visualização dos eventos">
+            <button type="button" class="segment-btn active" data-event-view="period" onclick="setEventBoardView('period')">Por período</button>
+            <button type="button" class="segment-btn" data-event-view="month" onclick="setEventBoardView('month')">Por mês</button>
+            <button type="button" class="segment-btn" data-event-view="custom" onclick="setEventBoardView('custom')">Quadro</button>
+            <button type="button" class="segment-btn" data-event-view="grid" onclick="setEventBoardView('grid')">Grade</button>
+          </div>
           <select id="event-status-filter" onchange="renderEvents()" class="filter-select">
             <option value="">Todos os status</option>
             <option value="open">Abertos</option>
@@ -2361,9 +2367,30 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label for="item-last-price">Último Preço (R$)</label>
+            <label for="item-last-price">Preço de Compra (R$)</label>
             <input type="number" id="item-last-price" min="0" step="0.01" placeholder="0,00" />
           </div>
+          <div class="form-group">
+            <label for="item-purchase-qty">Fator de Correção</label>
+            <input type="number" id="item-purchase-qty" min="0.000001" step="any" placeholder="Ex: 6290" />
+          </div>
+          <div class="form-group">
+            <label for="item-purchase-unit">Unidade do Fator</label>
+            <select id="item-purchase-unit">
+              <option value="">Mesma do item</option>
+              <option value="g">Grama (g)</option>
+              <option value="kg">Quilograma (kg)</option>
+              <option value="ml">Mililitro (ml)</option>
+              <option value="L">Litro (L)</option>
+              <option value="un">Unidade (un)</option>
+              <option value="cx">Caixa (cx)</option>
+              <option value="pct">Pacote (pct)</option>
+              <option value="fd">Fardo (fd)</option>
+              <option value="m">Metro (m)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
           <div class="form-group">
             <label for="item-ipi">IPI (%)</label>
             <input type="number" id="item-ipi" min="0" step="0.01" placeholder="0" />
@@ -2418,12 +2445,19 @@
             <input type="text" id="event-name" required placeholder="Ex: Evento Corporativo ABC" />
           </div>
           <div class="form-group">
-            <label for="event-date">Data do Evento *</label>
-            <input type="date" id="event-date" required />
+            <label for="event-date">Data do Evento</label>
+            <input type="date" id="event-date" />
           </div>
           <div class="form-group">
             <label for="event-responsible">Responsável Geral *</label>
             <input type="text" id="event-responsible" required placeholder="Nome do responsável" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group" style="flex:2;">
+            <label for="event-baristas">Barista(s)</label>
+            <input type="text" id="event-baristas" placeholder="Ex: Ana, Bruno, Camila" />
           </div>
         </div>
 
@@ -2637,6 +2671,10 @@
               <label for="import-event-responsible">Responsável / Barista *</label>
               <input type="text" id="import-event-responsible" placeholder="Nome do responsável" />
             </div>
+            <div class="form-group">
+              <label for="import-event-baristas">Barista(s)</label>
+              <input type="text" id="import-event-baristas" placeholder="Nomes dos baristas" />
+            </div>
           </div>
 
           <div class="form-row">
@@ -2678,8 +2716,7 @@
                     <th style="width:36px; text-align:center;"><input type="checkbox" id="excel-preview-select-all" checked onchange="toggleExcelPreviewSelectAll(this.checked)" /></th>
                     <th>Insumo</th>
                     <th>Unidade</th>
-                    <th>Preço Compra</th>
-                    <th>Fator Correção</th>
+                    <th>Fonte</th>
                     <th>R$ Unitário</th>
                     <th style="width:110px;">Qtd. Levada</th>
                     <th style="width:100px;">Qtd. Voltou</th>
@@ -2691,7 +2728,7 @@
                 </tbody>
                 <tfoot>
                   <tr style="background:var(--cream); font-weight:700;">
-                    <td colspan="8" style="text-align:right; padding:10px;">Custo Total Estimado de Insumos:</td>
+                    <td colspan="7" style="text-align:right; padding:10px;">Custo Total Estimado de Insumos:</td>
                     <td style="text-align:right; padding:10px; color:var(--brown-dark);" id="excel-preview-total-cost">R$ 0,00</td>
                   </tr>
                 </tfoot>
@@ -2721,7 +2758,7 @@
           <div style="margin-top:12px; display:flex; gap:12px; align-items:center;">
             <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer; user-select:none;">
               <input type="checkbox" id="excel-sync-inventory" checked />
-              <span>Sincronizar com o Estoque (Equipamentos vão para 'Equipamentos' e Insumos para 'Insumos')</span>
+              <span>Sincronizar equipamentos novos com o Estoque</span>
             </label>
           </div>
         </div>
@@ -3066,7 +3103,7 @@
 
   <!-- Event Detail Modal (Trello Style) -->
   <div class="modal-overlay" id="event-detail-modal" style="display:none;">
-    <div class="modal modal-lg trello-modal-card">
+    <div class="modal modal-lg trello-modal-card event-detail-modal-card">
       <div id="event-detail-cover" class="trello-modal-cover" style="display:none;"></div>
       <div class="modal-header">
         <div>
@@ -3075,7 +3112,8 @@
         </div>
         <button class="modal-close" onclick="closeModal('event-detail-modal')"></button>
       </div>
-      <div id="event-detail-content" class="modal-form"></div>
+      <div id="event-detail-content" class="modal-form event-detail-content"></div>
+      <div id="event-detail-actions" class="modal-actions event-detail-actions"></div>
     </div>
   </div>
 
