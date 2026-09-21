@@ -15,6 +15,7 @@ pnpm-lock.yaml
 # ---------- Build / cache ----------
 dist/
 build/
+public/
 .cache/
 .parcel-cache/
 .vite/
