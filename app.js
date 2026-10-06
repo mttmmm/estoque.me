@@ -1772,9 +1772,9 @@ async function loadItems() {
     const rawItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rawItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     const merged = mergeDuplicateItemsForDisplay(rawItems);
-    if (merged.length > 0 || !items.length) {
-      items = merged;
-    }
+    // A leitura foi concluída com sucesso, portanto uma lista vazia também é
+    // um resultado válido (por exemplo, logo após uma exclusão em massa).
+    items = merged;
     updateCategoryFilters();
     autoClassifyInventoryItems();
     return items;
@@ -3788,7 +3788,23 @@ function renderInventory() {
           ${rows}`;
       }).join('');
     }
-    return list.map(i => buildItemRow(i, true)).join('');
+    const encodedCategory = encodeURIComponent('Equipamentos');
+    const rows = list.map(i => buildItemRow(i, true)).join('');
+    return `
+      <tr class="inventory-group-row">
+        <td colspan="11">
+          <div class="inventory-group-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span>Equipamentos</span>
+              <small>${list.length} ${list.length === 1 ? 'item' : 'itens'}</small>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="deleteCategoryGroup(decodeURIComponent('${encodedCategory}'))" title="Excluir todos os equipamentos" style="font-size:0.75rem; padding:3px 10px; border:1px solid rgba(239,68,68,0.3); border-radius:12px; color:#ef4444; background:var(--surface);">
+              Excluir todos (${list.length})
+            </button>
+          </div>
+        </td>
+      </tr>
+      ${rows}`;
   }
 
   function buildItemRow(i, isEquip) {
@@ -4069,23 +4085,43 @@ async function deleteItem(id) {
 }
 
 async function deleteCategoryGroup(categoryName) {
-  const matchingItems = items.filter(i => (i.category || 'Sem categoria') === categoryName);
-  if (!matchingItems.length) {
-    toast('Nenhum item encontrado nesta categoria.', 'warning');
-    return;
-  }
-  const confirmMsg = `Tem certeza que deseja excluir TODOS os ${matchingItems.length} itens da categoria "${categoryName}"?\n\nEsta ação excluirá permanentemente esses produtos do estoque.`;
-  if (!confirm(confirmMsg)) return;
-
   try {
-    toast(`Excluindo ${matchingItems.length} itens...`, 'info');
-    const deletePromises = matchingItems.map(i => deleteDoc(orgDoc('items', i.id)));
-    await Promise.all(deletePromises);
+    // Consulta os documentos reais em vez de usar somente a lista exibida, que
+    // pode conter itens duplicados mesclados em uma única linha.
+    const snapshot = await getDocs(orgCol('items'));
+    const normalizedCategory = normalizeInventoryText(categoryName);
+    const matchingDocs = snapshot.docs.filter(itemDoc => {
+      const itemCategory = itemDoc.data().category || 'Sem categoria';
+      return normalizeInventoryText(itemCategory) === normalizedCategory;
+    });
+
+    if (!matchingDocs.length) {
+      toast('Nenhum item encontrado nesta categoria.', 'warning');
+      return;
+    }
+
+    const itemLabel = normalizedCategory === normalizeInventoryText('Equipamentos')
+      ? 'equipamentos'
+      : `itens da categoria "${categoryName}"`;
+    const confirmMsg = `Tem certeza que deseja excluir TODOS os ${matchingDocs.length} ${itemLabel}?\n\nEsta ação excluirá permanentemente esses produtos do estoque.`;
+    if (!confirm(confirmMsg)) return;
+
+    toast(`Excluindo ${matchingDocs.length} itens...`, 'info');
+
+    // O Firestore aceita no máximo 500 operações por batch. Usamos 450
+    // para manter margem e evitar dezenas de requisições concorrentes.
+    const batchSize = 450;
+    for (let start = 0; start < matchingDocs.length; start += batchSize) {
+      const batch = writeBatch(db);
+      matchingDocs.slice(start, start + batchSize).forEach(itemDoc => batch.delete(itemDoc.ref));
+      await batch.commit();
+    }
+
     await loadItems();
     updateAlerts();
     if (currentPage === 'inventory') renderInventory();
     if (currentPage === 'dashboard') renderDashboard();
-    toast(`Todos os ${matchingItems.length} itens de "${categoryName}" foram excluídos!`, 'success');
+    toast(`Todos os ${matchingDocs.length} itens de "${categoryName}" foram excluídos!`, 'success');
   } catch(err) {
     console.error('[estoque-me] Erro ao excluir categoria:', err);
     toast('Erro ao excluir itens: ' + (err.message || err), 'error');
