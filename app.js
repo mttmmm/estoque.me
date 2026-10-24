@@ -6023,8 +6023,11 @@ function processInventoryExcelFile(file) {
         return;
       }
 
-      const sheetName = workbook.SheetNames[0];
-      const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '' });
+      const rawRows = workbook.SheetNames.flatMap((sheetName, sheetIndex) => {
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '' });
+        // Mantém todos os meses/abas. Os cabeçalhos repetidos são ignorados abaixo.
+        return sheetIndex === 0 ? rows : rows.slice(2);
+      });
 
       if (!rawRows || rawRows.length < 2) {
         toast('A planilha possui menos de 2 linhas.', 'warning');
@@ -6035,12 +6038,12 @@ function processInventoryExcelFile(file) {
       let headerRow = -1;
       let isSideBySide = false;
       let colMat = -1, colIns = -1, colMatQty = -1, colInsQty = -1;
-      let colName = -1, colUnit = -1, colPrice = -1, colFactor = -1, colUnitCost = -1;
+      let colName = -1, colUnit = -1, colQty = -1, colPrice = -1, colFactor = -1, colUnitCost = -1;
 
       for (let r = 0; r < Math.min(rawRows.length, 15); r++) {
         const row = (rawRows[r] || []).map(normalizeExcelText);
         const mIdx = row.findIndex(c => c === 'material' || c === 'materiais' || c === 'equipamento' || c === 'equipamentos');
-        const iIdx = row.findIndex(c => c === 'insumo' || c === 'insumos');
+        const iIdx = row.findIndex(c => c === 'insumo' || c === 'insumos' || c === 'inssumo' || c === 'inssumos');
         if (mIdx >= 0 && iIdx >= 0 && mIdx !== iIdx) {
           headerRow = r;
           isSideBySide = true;
@@ -6056,11 +6059,12 @@ function processInventoryExcelFile(file) {
       if (!isSideBySide) {
         for (let r = 0; r < Math.min(rawRows.length, 15); r++) {
           const row = (rawRows[r] || []).map(normalizeExcelText);
-          const hasName = row.some(c => c === 'material' || c === 'insumo' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
+          const hasName = row.some(c => c === 'material' || c === 'materiais' || c === 'insumo' || c === 'insumos' || c === 'inssumo' || c === 'inssumos' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
           if (hasName) {
             headerRow = r;
-            colName = row.findIndex(c => c === 'material' || c === 'insumo' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
+            colName = row.findIndex(c => c === 'material' || c === 'materiais' || c === 'insumo' || c === 'insumos' || c === 'inssumo' || c === 'inssumos' || c === 'produto' || c === 'item' || c === 'descricao' || c.includes('material') || c.includes('insumo'));
             colUnit = row.findIndex(c => c.includes('unidade') || c === 'un' || c === 'medida' || c === 'und');
+            colQty = row.findIndex(c => c === 'quantidade' || c === 'qtd' || c === 'quant' || c === 'saldo' || c === 'estoque' || c === 'qnt');
             colPrice = row.findIndex(c => c.includes('compra') || (c.includes('preco') && !c.includes('unitario')));
             colFactor = row.findIndex(c => c.includes('fator') || c.includes('correcao') || c.includes('fator de correcao'));
             colUnitCost = row.findIndex(c => c.includes('unitario') || c.includes('unit'));
@@ -6069,28 +6073,24 @@ function processInventoryExcelFile(file) {
         }
       }
 
-      if (headerRow === -1 || (!isSideBySide && colName === -1)) {
-        toast('Não foi possível identificar as colunas de itens na planilha.', 'warning');
-        return;
-      }
-
       inventoryParsedRows = [];
-      const seenKeys = new Set();
+      const rowsByKey = new Map();
 
-      const addItem = (rawName, category, unit, purchasePrice, factor, unitPrice) => {
+      const addItem = (rawName, category, unit, quantity, purchasePrice, factor, unitPrice, quantityProvided = false) => {
         if (!rawName || rawName.toUpperCase().startsWith('TOTAL') || isExcelMetaLabel(rawName)) return;
         const cleanName = normalizeExcelText(rawName);
-        if (!cleanName || seenKeys.has(cleanName)) return;
-        seenKeys.add(cleanName);
+        if (!cleanName) return;
 
         const existing = (typeof items !== 'undefined' && Array.isArray(items))
           ? items.find(i => normalizeExcelText(i.name) === cleanName)
           : null;
 
-        inventoryParsedRows.push({
+        const parsed = {
           name: rawName,
           category,
           unit: unit || 'un',
+          quantity: quantityProvided ? Math.max(0, Number(quantity) || 0) : 0,
+          quantityProvided,
           purchasePrice: Number(purchasePrice) || 0,
           factor: Number(factor) || 1,
           unitPrice: Number(Number(unitPrice || 0).toFixed(4)),
@@ -6098,20 +6098,50 @@ function processInventoryExcelFile(file) {
           existingId: existing ? existing.id : null,
           existingItem: existing || null,
           selected: true
-        });
+        };
+        const previous = rowsByKey.get(cleanName);
+        if (!previous) {
+          rowsByKey.set(cleanName, parsed);
+        } else {
+          // Em arquivos mensais, uma linha vazia não pode apagar a quantidade já lida.
+          if (parsed.quantityProvided) {
+            previous.quantity = parsed.quantity;
+            previous.quantityProvided = true;
+          }
+          if (parsed.purchasePrice > 0) previous.purchasePrice = parsed.purchasePrice;
+          if (parsed.unitPrice > 0) previous.unitPrice = parsed.unitPrice;
+          if (parsed.category === 'Equipamentos') previous.category = parsed.category;
+        }
       };
 
-      if (isSideBySide) {
+      if (headerRow === -1 || (!isSideBySide && colName === -1)) {
+        // Fallback sem cabeçalho: usa a primeira célula textual como nome e
+        // os números da linha como quantidade/preço. Isso cobre planilhas
+        // exportadas por sistemas que removem ou renomeiam os cabeçalhos.
+        rawRows.forEach(row => {
+          const nameIndex = row.findIndex(value => {
+            const text = String(value ?? '').trim();
+            return text && isNaN(Number(value)) && !isExcelMetaLabel(text);
+          });
+          if (nameIndex < 0) return;
+          const numeric = row.slice(nameIndex + 1).filter(value => String(value ?? '').trim() !== '' && !isNaN(Number(value)));
+          if (!numeric.length) return;
+          const rawName = String(row[nameIndex]).trim();
+          addItem(rawName, detectInventoryItemCategory(rawName), 'un', parseExcelNumber(numeric[0]), parseExcelNumber(numeric[1]), 1, parseExcelNumber(numeric[1]), true);
+        });
+      } else if (isSideBySide) {
         // Extrai Materiais (Equipamentos) e Insumos lado a lado
         for (let r = headerRow + 1; r < rawRows.length; r++) {
           const row = rawRows[r] || [];
           const matName = String(row[colMat] || '').trim();
           if (matName) {
-            addItem(matName, 'Equipamentos', 'un', 0, 1, 0);
+            const qty = colMatQty >= 0 ? String(row[colMatQty] ?? '').trim() : '';
+            addItem(matName, 'Equipamentos', 'un', parseExcelNumber(qty), 0, 1, 0, !!qty);
           }
           const insName = String(row[colIns] || '').trim();
           if (insName) {
-            addItem(insName, 'Insumos', 'un', 0, 1, 0);
+            const qty = colInsQty >= 0 ? String(row[colInsQty] ?? '').trim() : '';
+            addItem(insName, 'Insumos', 'un', parseExcelNumber(qty), 0, 1, 0, !!qty);
           }
         }
       } else {
@@ -6119,7 +6149,12 @@ function processInventoryExcelFile(file) {
         for (let r = headerRow + 1; r < rawRows.length; r++) {
           const row = rawRows[r] || [];
           const rawName = String(row[colName] || '').trim();
-          if (!rawName || rawName.toUpperCase().startsWith('TOTAL') || isExcelMetaLabel(rawName)) continue;
+          const rawNameNorm = normalizeExcelText(rawName);
+          if (!rawName || rawName.toUpperCase().startsWith('TOTAL') || isExcelMetaLabel(rawName) || rawNameNorm.includes('controle de estoque') || ['insumos', 'insumo', 'inssumos', 'inssumo', 'material', 'materiais'].includes(rawNameNorm)) continue;
+
+          const rawQty = colQty >= 0 ? String(row[colQty] ?? '').trim() : '';
+          const quantityProvided = colQty >= 0 && rawQty !== '';
+          const quantity = quantityProvided ? parseExcelNumber(rawQty) : 0;
 
           let rawUnit = colUnit >= 0 ? String(row[colUnit] || '').trim() : 'un';
           let unit = 'un';
@@ -6139,9 +6174,11 @@ function processInventoryExcelFile(file) {
 
           // Detecção inteligente de categoria (Equipamentos vs Insumos)
           const category = detectInventoryItemCategory(rawName);
-          addItem(rawName, category, unit, purchasePrice, factor, unitPrice);
+          addItem(rawName, category, unit, quantity, purchasePrice, factor, unitPrice, quantityProvided);
         }
       }
+
+      inventoryParsedRows = [...rowsByKey.values()];
 
       if (!inventoryParsedRows.length) {
         toast('Nenhum item válido encontrado nas linhas da planilha.', 'warning');
@@ -6204,7 +6241,7 @@ function renderInventoryPreviewTable() {
     });
 
   if (!displayRows.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell" style="padding:24px; text-align:center; color:var(--text-muted);">Nenhum item nesta categoria.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-cell" style="padding:24px; text-align:center; color:var(--text-muted);">Nenhum item nesta categoria.</td></tr>`;
     return;
   }
 
@@ -6238,6 +6275,9 @@ function renderInventoryPreviewTable() {
         </td>
         <td>
           <span class="badge ${isEquip ? 'badge-equip' : 'badge-insumo'}" style="font-size:0.75rem; text-transform:uppercase;">${esc(item.unit)}</span>
+        </td>
+        <td style="text-align:right; font-weight:800; color:var(--brown-dark);">
+          ${item.quantityProvided ? formatNum(item.quantity) : '<span style="color:var(--text-muted);">—</span>'}
         </td>
         <td style="text-align:right; font-weight:600;">
           ${item.purchasePrice > 0 ? formatCurrency(item.purchasePrice) : '—'}
@@ -6314,6 +6354,7 @@ async function confirmImportInventoryExcel() {
       if (existing) {
         existing.category = itemCategory;
         existing.unit = unit;
+        if (row.quantityProvided) existing.quantity = Number(row.quantity) || 0;
         existing.lastPrice = purchasePrice;
         existing.purchasePrice = purchasePrice;
         existing.purchaseQty = factor;
@@ -6329,7 +6370,7 @@ async function confirmImportInventoryExcel() {
           name: row.name,
           category: itemCategory,
           unit: unit,
-          quantity: 0,
+          quantity: row.quantityProvided ? (Number(row.quantity) || 0) : 0,
           minStock: itemCategory === 'Equipamentos' ? 1 : 5,
           lastPrice: purchasePrice,
           purchasePrice: purchasePrice,
@@ -6377,6 +6418,7 @@ async function confirmImportInventoryExcel() {
           const updateData = {
             category: itemCategory,
             unit: unit,
+            ...(row.quantityProvided ? { quantity: Number(row.quantity) || 0 } : {}),
             lastPrice: purchasePrice,
             purchasePrice: purchasePrice,
             purchaseQty: factor,
@@ -6400,7 +6442,7 @@ async function confirmImportInventoryExcel() {
             name: row.name,
             category: itemCategory,
             unit: unit,
-            quantity: 0,
+            quantity: row.quantityProvided ? (Number(row.quantity) || 0) : 0,
             minStock: itemCategory === 'Equipamentos' ? 1 : 5,
             lastPrice: purchasePrice,
             purchasePrice: purchasePrice,

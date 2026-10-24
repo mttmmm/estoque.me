@@ -2783,8 +2783,8 @@
             X
           </div>
           <div>
-            <h3 style="margin:0;">Importar Insumos e Fatores de Correção (.xlsx, .xls)</h3>
-            <span style="font-size:0.8rem; color:var(--text-muted);">Cadastre ou atualize seus insumos com preço de compra e custo unitário calculados automaticamente</span>
+            <h3 style="margin:0;">Importar Estoque (.xlsx, .xls, .csv)</h3>
+            <span style="font-size:0.8rem; color:var(--text-muted);">Lê materiais, insumos, quantidades, unidades e preços mesmo quando o cabeçalho varia entre planilhas</span>
           </div>
         </div>
         <button class="modal-close" onclick="closeImportInventoryModal()"></button>
@@ -2805,7 +2805,7 @@
           <div class="excel-dropzone-text">
             <strong style="font-size:1rem; color:var(--brown-dark);">Clique para selecionar ou arraste o arquivo Excel (.xlsx)</strong>
             <p style="margin:4px 0 0 0; color:var(--text-muted); font-size:0.85rem;">
-              Compatível com sua tabela de insumos (ex: <em>AJUSTE MATHEUS.xlsx</em>) com colunas de Material, Unidade, Preço Compra e Fator de Correção
+              Compatível com planilhas de estoque mensais, tabelas lado a lado e listas com Material, Unidade, Quantidade e Preço
             </p>
           </div>
           <div id="inventory-excel-file-badge" class="excel-file-badge" style="display:none;"></div>
@@ -2841,6 +2841,7 @@
                   <th>Item / Material</th>
                   <th style="width:145px;">Categoria</th>
                   <th>Unidade</th>
+                  <th style="text-align:right;">Quantidade</th>
                   <th style="text-align:right;">Preço Compra</th>
                   <th style="text-align:right;">Fator Correção</th>
                   <th style="text-align:right;">Custo Unitário</th>
