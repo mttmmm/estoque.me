@@ -6081,6 +6081,12 @@ function processInventoryExcelFile(file) {
         const cleanName = normalizeExcelText(rawName);
         if (!cleanName) return;
 
+        // Materiais/equipamentos sem saldo informado entram com 50 unidades,
+        // conforme o procedimento inicial definido para este estoque.
+        const isDefaultMaterialQuantity = category === 'Equipamentos' && !quantityProvided;
+        const effectiveQuantityProvided = quantityProvided || isDefaultMaterialQuantity;
+        const effectiveQuantity = isDefaultMaterialQuantity ? 50 : Math.max(0, Number(quantity) || 0);
+
         const existing = (typeof items !== 'undefined' && Array.isArray(items))
           ? items.find(i => normalizeExcelText(i.name) === cleanName)
           : null;
@@ -6089,8 +6095,8 @@ function processInventoryExcelFile(file) {
           name: rawName,
           category,
           unit: unit || 'un',
-          quantity: quantityProvided ? Math.max(0, Number(quantity) || 0) : 0,
-          quantityProvided,
+          quantity: effectiveQuantityProvided ? effectiveQuantity : 0,
+          quantityProvided: effectiveQuantityProvided,
           purchasePrice: Number(purchasePrice) || 0,
           factor: Number(factor) || 1,
           unitPrice: Number(Number(unitPrice || 0).toFixed(4)),
