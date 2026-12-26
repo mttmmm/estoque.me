@@ -13,7 +13,10 @@ service cloud.firestore {
     function isOrgOwner(orgId) {
       return isLoggedIn()
         && exists(/databases/$(database)/documents/organizations/$(orgId))
-        && get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+        && (
+          get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+          || get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerEmail == request.auth.token.email
+        );
     }
     function isAdminForOrg(orgId) {
       return isOrgOwner(orgId)

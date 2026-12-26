@@ -1416,6 +1416,27 @@ async function showApp(user) {
       }
     }
 
+    // Passo 5: recuperação por e-mail do proprietário. Isso mantém o acesso
+    // do Café mesmo quando a conta foi recriada e o UID mudou, desde que o
+    // e-mail do proprietário continue sendo o mesmo no documento da organização.
+    if (!memberData && normEmail) {
+      const ownedByEmailSnap = await withTimeout(
+        getDocs(query(collection(db, 'organizations'), where('ownerEmail', '==', normEmail))),
+        12000, 'buscar organização por ownerEmail'
+      );
+      if (!ownedByEmailSnap.empty) {
+        const orgDocSnap = ownedByEmailSnap.docs[0];
+        const orgData = orgDocSnap.data();
+        memberData = {
+          role: 'admin',
+          permissions: ['dashboard', 'inventory', 'inventory_manage', 'equipamentos', 'events', 'events_manage', 'financial', 'charts', 'movements', 'organization'],
+          organizationId: orgDocSnap.id,
+          organizationCode: orgData.accessCode || '',
+          inviteCode: orgData.inviteCode || orgDocSnap.id
+        };
+      }
+    }
+
     if (!memberData?.organizationId) {
       localStorage.setItem('userRole', 'colaborador');
       localStorage.setItem('userPermissions', JSON.stringify([]));
