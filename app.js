@@ -4228,8 +4228,10 @@ function viewPriceHistory(id) {
 const SPREADSHEET_CATALOG = {
   "café de kg": { purchasePrice: 75.0, purchaseQty: 1.0, purchaseUnit: "kg", unitPrice: 75.0, baseUnit: "kg" },
   "pacote 250 gramas": { purchasePrice: 17.5, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 17.5, baseUnit: "un" },
-  "leite integral": { purchasePrice: 8.0, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 8.0, baseUnit: "L" },
-  "leite vegetal": { purchasePrice: 12.5, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 12.5, baseUnit: "L" },
+  // Nas fichas de evento o leite é conferido por caixinha. O preço da planilha
+  // corresponde a uma caixinha, portanto não deve ser convertido para litros.
+  "leite integral": { purchasePrice: 8.0, purchaseQty: 1.0, purchaseUnit: "cx", unitPrice: 8.0, baseUnit: "cx" },
+  "leite vegetal": { purchasePrice: 12.5, purchaseQty: 1.0, purchaseUnit: "cx", unitPrice: 12.5, baseUnit: "cx" },
   "galão de água": { purchasePrice: 11.0, purchaseQty: 1.0, purchaseUnit: "un", unitPrice: 11.0, baseUnit: "un" },
   "agua tonica": { purchasePrice: 7.0, purchaseQty: 1.0, purchaseUnit: "L", unitPrice: 7.0, baseUnit: "L" },
   "açucar": { purchasePrice: 83.0, purchaseQty: 6290.0, purchaseUnit: "g", unitPrice: 0.013196, baseUnit: "g" },
@@ -4286,6 +4288,64 @@ function lookupSpreadsheetData(name) {
     if (clean.includes(key) || key.includes(clean)) return val;
   }
   return null;
+}
+
+// As fichas de montagem usam mais de uma convenção de quantidade:
+// - café: "3" significa 3 pacotes de 1 kg; quando vem um valor alto (ex. 1890), já é g;
+// - xaropes: "1" significa um frasco de 1.000 ml; retornos como 0,8 significam 800 ml;
+// - açúcar, adoçante e descartáveis pesados já são informados em gramas;
+// - leite é conferido por caixinha.
+// A normalização acontece antes da validação autoritativa, para que estoque, custo
+// e retorno usem exatamente a mesma unidade.
+function normalizeImportedEventMeasurement(name, qty, returned) {
+  const normalized = normalizeExcelText(name);
+  let quantity = Number(qty) || 0;
+  let returnedQty = Number(returned) || 0;
+  let unit = '';
+
+  const isCoffee = normalized.includes('cafe') && (normalized.includes('grao') || normalized.includes('kg'));
+  const isSyrup = normalized.includes('xarope');
+  const isMilk = normalized.includes('leite integral') || normalized.includes('leite vegetal');
+  const isGramItem = ['açucar', 'adoçante', 'mexedor', 'canudo', 'guardanapo']
+    .some(label => normalized.includes(normalizeExcelText(label)));
+
+  if (isCoffee) {
+    unit = 'g';
+    if (quantity > 0 && quantity <= 10) quantity *= 1000;
+    if (returnedQty > 0 && returnedQty <= 10) returnedQty *= 1000;
+  } else if (isSyrup) {
+    unit = 'ml';
+    if (quantity > 0 && quantity <= 10) quantity *= 1000;
+    if (returnedQty > 0 && returnedQty <= 10) returnedQty *= 1000;
+  } else if (isMilk) {
+    unit = 'cx';
+  } else if (isGramItem) {
+    unit = 'g';
+  } else {
+    const catalog = lookupSpreadsheetData(name);
+    unit = costingUnitLabel(catalog?.baseUnit || catalog?.purchaseUnit || 'un');
+  }
+
+  return { qtyRaw: quantity, returnedRaw: returnedQty, unit };
+}
+
+function findInventoryItemForImportedName(name) {
+  if (!Array.isArray(items)) return null;
+  const normalized = normalizeExcelText(name);
+  const exact = items.find(item => normalizeExcelText(item.name) === normalized);
+  if (exact) return exact;
+
+  const aliases = [
+    [/^cafe( |$)/, item => normalizeExcelText(item.name).includes('cafe')],
+    [/leite integral/, item => normalizeExcelText(item.name).includes('leite integral')],
+    [/leite vegetal/, item => normalizeExcelText(item.name).includes('leite vegetal')],
+    [/xarope.*avela/, item => normalizeExcelText(item.name).includes('xarope') && normalizeExcelText(item.name).includes('avela')],
+    [/xarope.*caramelo/, item => normalizeExcelText(item.name).includes('xarope') && normalizeExcelText(item.name).includes('caramelo')],
+    [/adocante/, item => normalizeExcelText(item.name).includes('adocante')],
+    [/acucar/, item => normalizeExcelText(item.name).includes('acucar')]
+  ];
+  const alias = aliases.find(([pattern]) => pattern.test(normalized));
+  return alias ? items.find(alias[1]) || null : null;
 }
 
 // Converte quantidade entre unidades (g, kg, L, ml, etc.)
@@ -5453,9 +5513,7 @@ function addExcelParsedInsumo(item) {
   const alreadyAdded = excelParsedInsumos.some(row => normalizeExcelText(row.name) === normalizeExcelText(item.name));
   if (alreadyAdded) return;
 
-  const existingItem = (typeof items !== 'undefined' && Array.isArray(items))
-    ? items.find(i => normalizeExcelText(i.name) === normalizeExcelText(item.name))
-    : null;
+  const existingItem = findInventoryItemForImportedName(item.name);
   let pricing = null;
   let validationError = '';
   try {
@@ -5465,28 +5523,29 @@ function addExcelParsedInsumo(item) {
   }
 
   const unit = costingUnitLabel(existingItem?.unit || 'un');
-  const unitCost = pricing?.unitPrice || 0;
+  const importedUnit = normalizeImportedEventMeasurement(item.name, item.qty, item.returned).unit || unit;
+  const unitCost = pricing?.unitPrice
+    ? pricing.unitPrice * convertUnits(1, importedUnit, pricing.purchaseUnit)
+    : 0;
 
-  let returned = item.returned || 0;
-  // Se a quantidade levada for alta (> 50, ex: 1890g de café) e o retorno for decimal pequeno (< 10, ex: 0.89kg),
-  // converte kg para gramas automaticamente (0.89 -> 890)
-  if (returned > 0 && returned < 10 && item.qty > 50) {
-    returned = Math.round(returned * 1000);
-  }
-
-  const consumed = Math.max(0, item.qty - returned);
+  const measurement = normalizeImportedEventMeasurement(item.name, item.qty, item.returned);
+  const consumed = Math.max(0, measurement.qtyRaw - measurement.returnedRaw);
   const itemObj = {
     selected: item.selected !== false,
     name: item.name,
     category: 'Insumos',
     itemId: existingItem?.id || '',
-    unit,
+    unit: measurement.unit || unit,
     price: pricing?.purchasePrice || null,
     factor: pricing?.purchaseQty || null,
     unitCost,
     validationError,
-    qty: item.qty,
-    returned,
+    qty: measurement.qtyRaw,
+    returned: measurement.returnedRaw,
+    qtyRaw: measurement.qtyRaw,
+    returnedRaw: measurement.returnedRaw,
+    qtyUnit: measurement.unit || unit,
+    returnedUnit: measurement.unit || unit,
     consumed,
     totalCost: consumed * unitCost
   };
@@ -5826,7 +5885,7 @@ async function confirmImportExcel() {
   try {
     // A planilha identifica produtos pelo nome, mas os valores sempre vêm do estoque.
     for (const row of selectedInsumos) {
-      const existing = items.find(i => normalizeExcelText(i.name) === normalizeExcelText(row.name));
+      const existing = findInventoryItemForImportedName(row.name);
       row.itemId = existing?.id || '';
     }
 
@@ -6201,6 +6260,12 @@ function processInventoryExcelFile(file) {
 
           // Detecção inteligente de categoria (Equipamentos vs Insumos)
           const category = detectInventoryItemCategory(rawName);
+          const normalizedInventoryName = normalizeExcelText(rawName);
+          // A ficha de evento controla leite por caixinha, mesmo que a planilha
+          // comercial descreva a embalagem como litro.
+          if (normalizedInventoryName.includes('leite integral') || normalizedInventoryName.includes('leite vegetal')) {
+            unit = 'cx';
+          }
           addItem(rawName, category, unit, quantity, purchasePrice, factor, unitPrice, quantityProvided);
         }
       }
