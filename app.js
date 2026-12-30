@@ -882,10 +882,9 @@ if (initialInvite) {
   loadOrganizationInvite(initialInvite.trim());
 }
 
-const DEFAULT_ORGANIZATION_CODES = ['00000000000000000000'];
 const ORGANIZATION_ACCESS_CODES = Array.isArray(firebaseConfig.organizationAccessCodes)
   ? firebaseConfig.organizationAccessCodes
-  : DEFAULT_ORGANIZATION_CODES;
+  : [];
 
 function normalizeAccessCode(value) {
   return String(value || '').replace(/\D/g, '');

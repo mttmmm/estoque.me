@@ -140,6 +140,19 @@ O arquivo `firebase-config.example.js` é versionado e serve como modelo. O arqu
 
 ---
 
+## Backup dos dados
+
+O script `scripts/export-firestore.mjs` exporta todas as coleções e subcoleções acessíveis pela conta autenticada no Firebase CLI para um JSON local. Os arquivos ficam em `backups/`, que é ignorado pelo Git, para evitar publicar dados reais:
+
+```bash
+npx firebase login
+node scripts/export-firestore.mjs
+```
+
+O dump é uma cópia de segurança portátil; a fonte de dados operacional continua sendo o Firestore.
+
+---
+
 ## Licença
 
 Defina aqui a licença do projeto. Se for pessoal ou privado, remova essa seção.

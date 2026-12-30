@@ -25,7 +25,7 @@ public/
 
 # ---------- Ambiente / credenciais ----------
 # firebase-config.js incluído para permitir deploy direto no Vercel
-# firebase-config.js
+firebase-config.js
 !firebase-config.example.js
 
 # Outros arquivos de ambiente comuns
@@ -93,6 +93,7 @@ out/
 uploads/
 attachments/
 tmp/
+backups/
 
 # ---------- Testes / cobertura ----------
 coverage/

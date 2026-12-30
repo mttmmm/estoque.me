@@ -13,7 +13,8 @@ const firebaseConfig = {
   storageBucket: "seu-projeto.appspot.com",
   messagingSenderId: "SEU_SENDER_ID",
   appId: "SEU_APP_ID",
-  measurementId: "G-XXXXXXXXXX"
+  measurementId: "G-XXXXXXXXXX",
+  organizationAccessCodes: []
 };
 
 export default firebaseConfig;
