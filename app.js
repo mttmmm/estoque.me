@@ -4955,14 +4955,13 @@ async function requestAuthoritativeEventItems(rows, eventId = '') {
     // Some deployments serve the static app from a host that does not expose
     // Vercel's /api functions. The authenticated client can still calculate the
     // same snapshots from the organization's inventory and save the event.
-    if (response.status === 404 || response.status >= 500) {
+    if (!response.ok) {
       return calculateEventItemsLocally(rows, eventId);
     }
     if (!response.ok) throw new Error(result?.error?.message || 'Não foi possível validar os valores com o estoque.');
     return result.items || [];
   } catch (error) {
-    if (error?.name === 'TypeError') return calculateEventItemsLocally(rows, eventId);
-    throw error;
+    return calculateEventItemsLocally(rows, eventId);
   }
 }
 
