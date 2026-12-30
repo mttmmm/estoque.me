@@ -4938,25 +4938,32 @@ async function requestAuthoritativeEventItems(rows, eventId = '') {
   if (isLocalPreview) return calculateEventItemsLocally(rows, eventId);
   if (!auth.currentUser) throw new Error('Sua sessão expirou. Entre novamente para salvar o evento.');
 
-  const response = await fetch('/api/event-costing', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${await auth.currentUser.getIdToken()}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      organizationId: localStorage.getItem('currentOrgId'),
-      eventId: eventId || null,
-      items: rows
-    })
-  });
-  const result = await response.json().catch(() => ({}));
-  // Some deployments serve the static app from a host that does not expose
-  // Vercel's /api functions. The authenticated client can still calculate the
-  // same snapshots from the organization's inventory and save the event.
-  if (response.status === 404) return calculateEventItemsLocally(rows, eventId);
-  if (!response.ok) throw new Error(result?.error?.message || 'Não foi possível validar os valores com o estoque.');
-  return result.items || [];
+  try {
+    const response = await fetch('/api/event-costing', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${await auth.currentUser.getIdToken()}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        organizationId: localStorage.getItem('currentOrgId'),
+        eventId: eventId || null,
+        items: rows
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    // Some deployments serve the static app from a host that does not expose
+    // Vercel's /api functions. The authenticated client can still calculate the
+    // same snapshots from the organization's inventory and save the event.
+    if (response.status === 404 || response.status >= 500) {
+      return calculateEventItemsLocally(rows, eventId);
+    }
+    if (!response.ok) throw new Error(result?.error?.message || 'Não foi possível validar os valores com o estoque.');
+    return result.items || [];
+  } catch (error) {
+    if (error?.name === 'TypeError') return calculateEventItemsLocally(rows, eventId);
+    throw error;
+  }
 }
 
 async function saveEvent(e) {
