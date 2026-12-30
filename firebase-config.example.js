@@ -3,8 +3,8 @@
 // Copie este arquivo para `firebase-config.js` e preencha com as credenciais
 // do seu projeto no console do Firebase (Configurações do projeto -> Seus apps).
 //
-// O arquivo `firebase-config.js` está listado no `.gitignore` e nunca deve
-// ser commitado, porque contém credenciais reais.
+// A configuração web do Firebase pode ser versionada; o acesso aos dados é
+// protegido pelas regras do Firestore e pelo Firebase Authentication.
 
 const firebaseConfig = {
   apiKey: "SUA_API_KEY",
