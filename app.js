@@ -4951,6 +4951,10 @@ async function requestAuthoritativeEventItems(rows, eventId = '') {
     })
   });
   const result = await response.json().catch(() => ({}));
+  // Some deployments serve the static app from a host that does not expose
+  // Vercel's /api functions. The authenticated client can still calculate the
+  // same snapshots from the organization's inventory and save the event.
+  if (response.status === 404) return calculateEventItemsLocally(rows, eventId);
   if (!response.ok) throw new Error(result?.error?.message || 'Não foi possível validar os valores com o estoque.');
   return result.items || [];
 }
